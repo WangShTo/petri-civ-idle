@@ -1,21 +1,21 @@
 export type DropperId =
   | 'spark'
+  | 'rain_grain'
   | 'oil'
   | 'totem'
-  | 'bolt'
   | 'chill'
   | 'eraser'
+  | 'bolt'
   | 'mutagen'
   | 'bridge'
-  | 'pie'
   | 'rumor'
+  | 'pie'
   | 'overdrive'
-  | 'ghost_furnace'
   | 'pipette'
-  | 'weather_seed'
+  | 'plague_phage'
+  | 'ghost_furnace'
   | 'cyber_patch'
   | 'meteor'
-  | 'plague_phage'
   | 'monolith';
 
 export type MutationType =
@@ -30,6 +30,9 @@ export type MutationType =
 
 export type BuildingType =
   | 'hut'
+  | 'farm'
+  | 'watchtower'
+  | 'tomb'
   | 'bonfire'
   | 'refinery'
   | 'totem'
@@ -65,6 +68,14 @@ export type LabUpgradeId =
   | 'scanner'
   | 'glass_armor'
   | 'catalyst';
+
+export type MetaUpgradeId =
+  | 'meta_granary'
+  | 'meta_rain'
+  | 'meta_immunity'
+  | 'meta_eraser'
+  | 'meta_legend'
+  | 'meta_star_seed';
 
 export type LawId =
   | 'day_night_shift'
@@ -141,6 +152,7 @@ export type EraIndex = 0 | 1 | 2 | 3;
 export type EndingType =
   | 'master'
   | 'caged'
+  | 'extinction'
   | 'ghost_takeover'
   | 'ice_age'
   | 'spore_bloom'
@@ -171,6 +183,13 @@ export type StoryFlag =
   | 'monolith_contested';
 
 export type DishEventId =
+  // 6 Real-Time Dish Crisis Events (triggered directly by live dish conditions!)
+  | 'crisis_famine_raid'
+  | 'crisis_plague_outbreak'
+  | 'crisis_border_war'
+  | 'crisis_wildfire_panic'
+  | 'crisis_hero_coronation'
+  | 'crisis_civil_riot'
   // Chain 1: 陨铁神教线 (3 stages)
   | 'metal_shard'
   | 'chain_relic_schism'
@@ -191,7 +210,7 @@ export type DishEventId =
   | 'island_trade_fair'
   | 'strait_smuggler'
   | 'chain_star_bank'
-  // Standalone & Map-distinct events (15)
+  // Standalone & Map-distinct events
   | 'strait_frost'
   | 'ghost_inspector'
   | 'dish_resonance_hum'
@@ -214,7 +233,29 @@ export type ToastTone = 'info' | 'good' | 'warn' | 'danger';
 
 export type ParticleKind = 'pixel' | 'smoke' | 'spark' | 'ring' | 'flash' | 'text';
 
-export type CitizenState = 'idle' | 'walk' | 'work' | 'pray' | 'flee' | 'float';
+export type CitizenState =
+  | 'idle'
+  | 'walk'
+  | 'forage'
+  | 'build'
+  | 'pray'
+  | 'warm'
+  | 'trade'
+  | 'fight'
+  | 'flee'
+  | 'riot'
+  | 'float';
+
+export type CitizenRole =
+  | 'villager'
+  | 'farmer'
+  | 'builder'
+  | 'soldier'
+  | 'priest'
+  | 'trader'
+  | 'rebel';
+
+export type CarryItem = 'none' | 'grain' | 'wood' | 'spear' | 'torch' | 'crate' | 'sign';
 
 export type BoatState = 'outbound' | 'docked' | 'returning';
 
@@ -230,6 +271,8 @@ export interface Citizen {
   id: string;
   mutation: MutationType;
   faction: FactionId;
+  role: CitizenRole;
+  carry: CarryItem;
   x: number;
   y: number;
   targetX: number;
@@ -238,10 +281,18 @@ export interface Citizen {
   state: CitizenState;
   timer: number;
   cooldown: number;
+  attackCooldown: number;
   bornAt: number;
   hp: number;
   maxHp: number;
+  hunger: number; // 0..100 (>=75 starving, >=100 dies)
   fatigue: number;
+  infected: number; // 0 = healthy, >0 = contagious plague progress (0..100)
+  immune: boolean; // permanent plague immunity after recovery / phage
+  kills: number;
+  workDone: number;
+  legendName?: string;
+  legendTitle?: string;
   stepPhase: number;
   heldByGod: boolean;
 }
@@ -257,6 +308,62 @@ export interface Building {
   maxHp: number;
   progress: number;
   active: boolean;
+  label?: string; // e.g., legend name on tomb
+}
+
+export interface FireSpot {
+  id: string;
+  x: number;
+  y: number;
+  intensity: number; // 0.5 .. 1.6
+  life: number;
+  spreadCooldown: number;
+}
+
+export interface ActiveWar {
+  attacker: FactionId;
+  defender: FactionId;
+  reason: string;
+  timer: number;
+  killsA: number;
+  killsB: number;
+}
+
+export interface ChronicleEntry {
+  year: number;
+  season: SeasonType;
+  text: string;
+  tone: ToastTone;
+}
+
+export interface EraGoal {
+  id: string;
+  label: string;
+  current: number;
+  target: number;
+  done: boolean;
+  rewardFaith: number;
+  rewardEntropy: number;
+}
+
+export interface PendingEventBanner {
+  eventId: DishEventId;
+  title: string;
+  summary: string;
+  primaryFaction?: FactionId;
+  secondaryFaction?: FactionId;
+  timeLeft: number;
+  maxTime: number;
+  urgent: boolean;
+}
+
+export interface LegendRecord {
+  name: string;
+  title: string;
+  factionName: string;
+  mapName: string;
+  year: number;
+  deed: string;
 }
 
 export interface Boat {
@@ -270,6 +377,7 @@ export interface Boat {
   progress: number;
   speed: number;
   cargo: number;
+  kind: 'trade' | 'war';
   state: BoatState;
 }
 
@@ -384,6 +492,7 @@ export interface SpeechBubble {
 
 export interface PipetteSample {
   mutation: MutationType;
+  infected: boolean;
   sourceMapId: MapId;
   sourceDishIdx: number;
   label: string;
@@ -445,6 +554,17 @@ export interface LabUpgradeConfig {
   isConsumable?: boolean;
 }
 
+export interface MetaUpgradeConfig {
+  id: MetaUpgradeId;
+  name: string;
+  shortName: string;
+  desc: string;
+  baseCost: number;
+  costStep: number;
+  maxLevel: number;
+  color: string;
+}
+
 export interface LawConfig {
   id: LawId;
   name: string;
@@ -488,8 +608,21 @@ export interface DishEventConfig {
   title: string;
   desc: string;
   chainLabel?: string;
+  isCrisis?: boolean;
+  defaultChoiceId?: string;
   preferredMaps?: MapId[];
   mapTwists?: Partial<Record<MapId, string>>;
+  choices: DishEventChoice[];
+}
+
+export interface ResolvedEventView {
+  id: DishEventId;
+  title: string;
+  desc: string;
+  chainLabel?: string;
+  mapTwist?: string;
+  primaryFaction?: FactionId;
+  secondaryFaction?: FactionId;
   choices: DishEventChoice[];
 }
 
@@ -504,6 +637,9 @@ export interface MetaProgress {
   totalRuns: number;
   bestYear: number;
   totalYearsAllRuns: number;
+  labPoints: number;
+  metaUpgrades: Record<MetaUpgradeId, number>;
+  hallOfFame: LegendRecord[];
 }
 
 export interface GameStats {
@@ -520,6 +656,9 @@ export interface GameStats {
   eraCleared: number;
   combosTriggered: number;
   crossDishTransfers: number;
+  warsFought: number;
+  plaguesCured: number;
+  firesExtinguished: number;
   totalPlaySec: number;
 }
 
@@ -546,6 +685,21 @@ export interface DishSlotState {
   filterRemainingSec: number;
   entropy: number;
   factionPower: Record<FactionId, number>;
+  factionFood: Record<FactionId, number>;
+  factionAlive: Record<FactionId, boolean>;
+  factionTerritory: Record<FactionId, FactionId>;
+  activeWar: ActiveWar | null;
+  fires: FireSpot[];
+  floodTimer: number;
+  famineActive: boolean;
+  plagueActive: boolean;
+  riotActive: boolean;
+  extinctionTimer: number;
+  disastersSurvived: number;
+  peakPopulation: number;
+  eraGoals: EraGoal[];
+  chronicleLog: ChronicleEntry[];
+  liveStatusLine: string;
   smogLevel: number;
   bridgeBuilt: boolean;
   overdriveTimer: number;
@@ -558,6 +712,10 @@ export interface DishSlotState {
   weather: WeatherType;
   weatherTimer: number;
   activeEvent: DishEventId | null;
+  activeEventPrimaryFaction?: FactionId;
+  activeEventSecondaryFaction?: FactionId;
+  pendingEventBanner: PendingEventBanner | null;
+  lastRealEventSec: number;
   seenEvents: DishEventId[];
   storyFlags: StoryFlag[];
   queuedEvents: QueuedDishEvent[];
@@ -584,6 +742,7 @@ export interface DishSlotState {
   passiveTick: number;
   boatSpawnTick: number;
   battleTick: number;
+  disasterTick: number;
   ufoSpawnTick: number;
   chatterTick: number;
   eventTick: number;
@@ -611,6 +770,20 @@ export interface GameState {
   eraTimeSec: number;
   filterRemainingSec: number;
   entropy: number;
+  factionFood: Record<FactionId, number>;
+  factionAlive: Record<FactionId, boolean>;
+  factionTerritory: Record<FactionId, FactionId>;
+  activeWar: ActiveWar | null;
+  fires: FireSpot[];
+  floodTimer: number;
+  famineActive: boolean;
+  plagueActive: boolean;
+  riotActive: boolean;
+  extinctionTimer: number;
+  disastersSurvived: number;
+  eraGoals: EraGoal[];
+  chronicleLog: ChronicleEntry[];
+  liveStatusLine: string;
   smogLevel: number;
   bridgeBuilt: boolean;
   overdriveTimer: number;
@@ -623,6 +796,9 @@ export interface GameState {
   weather: WeatherType;
   weatherTimer: number;
   activeEvent: DishEventId | null;
+  activeEventPrimaryFaction?: FactionId;
+  activeEventSecondaryFaction?: FactionId;
+  pendingEventBanner: PendingEventBanner | null;
   seenEvents: DishEventId[];
   storyFlags: StoryFlag[];
   eventsResolvedCount: number;
@@ -641,9 +817,14 @@ export interface GameState {
   tiltedDropperId: DropperId | null;
   dockPage: 0 | 1 | 2;
   achBranchTab: AchievementBranch;
+  upgradeModalTab: 'run' | 'meta';
   confirmResetMeta: boolean;
   faith: number;
   lifetimeFaith: number;
+  labPoints: number;
+  lastRunLabPointsEarned: number;
+  metaUpgrades: Record<MetaUpgradeId, number>;
+  hallOfFame: LegendRecord[];
   endingsSeen: EndingType[];
   mapsPlayed: MapId[];
   totalRuns: number;
@@ -663,6 +844,7 @@ export interface GameState {
   mapModalOpen: boolean;
   mapModalMode: 'switch' | 'new_dish';
   envDetailExpanded: boolean;
+  chronicleExpanded: boolean;
 
   // Entities of active dish (direct references to active DishSlotState arrays)
   citizens: Citizen[];

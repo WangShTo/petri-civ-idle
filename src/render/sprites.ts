@@ -240,6 +240,43 @@ export const BUILDING_SPRITES: Record<BuildingType, PixelSprite> = {
     ],
     palette: { b: '#7c2d12', O: '#d97706', d: '#78350f', W: '#e7cba0', y: '#fde047' },
   },
+  farm: {
+    rows: [
+      '..g.y.g.y..',
+      '.gYgYgYgYg.',
+      'bbbbbbbbbbb',
+      'bBbbBbbBbbB',
+      '.gYgYgYgYg.',
+      'bbbbbbbbbbb',
+      'bBbbBbbBbbB',
+    ],
+    palette: { g: '#4d7c0f', Y: '#fde047', y: '#eab308', b: '#713f12', B: '#92400e' },
+  },
+  watchtower: {
+    rows: [
+      '...rRRRR...',
+      '...r.......',
+      '..dddddd...',
+      '..dMkkMd...',
+      '...dMMd....',
+      '...dMMd....',
+      '..ddMMdd...',
+      '..dMMMMd...',
+      '..dddddd...',
+    ],
+    palette: { r: '#b91c1c', R: '#ef4444', d: '#334155', M: '#94a3b8', k: '#0f172a' },
+  },
+  tomb: {
+    rows: [
+      '...gggg...',
+      '..gGGGGg..',
+      '..gGyyGg..',
+      '..gGGGGg..',
+      '..gGggGg..',
+      '.dddddddd.',
+    ],
+    palette: { g: '#64748b', G: '#cbd5e1', y: '#fde047', d: '#334155' },
+  },
   bonfire: {
     rows: ['....y....', '...oYo...', '..rOYYr..', '..rOOOr..', '.bbbrbbb.', 'bBBbbbBBb'],
     palette: { y: '#fef9c3', Y: '#fde047', o: '#fb923c', O: '#f97316', r: '#dc2626', b: '#5c3416', B: '#9a5b25' },
@@ -459,9 +496,9 @@ export const DROPPER_SPRITES: Record<DropperId, PixelSprite> = {
     rows: ['..pppp..', '...pp...', '.pggggp.', 'pgGGGGgp', 'pgGppGgp', 'pgGGGGgp', '.pppppp.'],
     palette: { p: '#a855f7', g: '#15803d', G: '#4ade80' },
   },
-  weather_seed: {
-    rows: ['..wwww..', '.wWWWWw.', 'wWWWWWWw', '.wwwwww.', '..c..y..', '.c..y...', '....y...'],
-    palette: { w: '#94a3b8', W: '#e2e8f0', c: '#38bdf8', y: '#fde047' },
+  rain_grain: {
+    rows: ['..cccc..', '.cCCCCc.', 'cCCCCCCc', '.cccccc.', '.b..y.b.', 'b..yY..b', '...y....'],
+    palette: { c: '#0284c7', C: '#7dd3fc', b: '#38bdf8', y: '#eab308', Y: '#fef08a' },
   },
   cyber_patch: {
     rows: ['..c..c..', '.dddddd.', 'cdMccMdc', 'cdMppMdc', 'cdMccMdc', '.dddddd.', '..c..c..'],
@@ -523,7 +560,7 @@ export function spriteForAchievementIcon(iconKey?: string): PixelSprite {
     case 'meteor':
       return DROPPER_SPRITES.meteor;
     case 'weather':
-      return DROPPER_SPRITES.weather_seed;
+      return DROPPER_SPRITES.rain_grain;
     case 'mushroom':
     case 'mycelium':
       return CITIZEN_SPRITES.mutant;
