@@ -3,17 +3,20 @@ export type DropperId =
   | 'oil'
   | 'totem'
   | 'bolt'
-  | 'bridge'
-  | 'ghost_furnace'
-  | 'pie'
-  | 'overdrive'
   | 'chill'
   | 'eraser'
   | 'mutagen'
+  | 'bridge'
+  | 'pie'
+  | 'rumor'
+  | 'overdrive'
+  | 'ghost_furnace'
+  | 'pipette'
   | 'weather_seed'
   | 'cyber_patch'
   | 'meteor'
-  | 'rumor';
+  | 'plague_phage'
+  | 'monolith';
 
 export type MutationType =
   | 'primitive'
@@ -36,16 +39,20 @@ export type BuildingType =
   | 'turret'
   | 'crater'
   | 'cyber_spire'
-  | 'spore_hive';
+  | 'spore_hive'
+  | 'monolith';
 
 export type WeatherType = 'clear' | 'acid_rain' | 'smog_fog' | 'aurora' | 'mag_storm' | 'blizzard';
 
 export type MapId =
-  | 'twin_islands'
+  | 'pangea_tribes'
+  | 'four_archipelago'
   | 'ring_atoll'
   | 'volcanic_rift'
-  | 'glacier_basin'
-  | 'fungal_swamp';
+  | 'glacier_shatter'
+  | 'fungal_network';
+
+export type FactionId = 'alpha' | 'beta' | 'gamma' | 'delta';
 
 export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter' | 'anomaly';
 
@@ -152,35 +159,54 @@ export interface EndingConfig {
   color: string;
 }
 
+export type StoryFlag =
+  | 'meteor_cult'
+  | 'meteor_lab'
+  | 'workers_ignored'
+  | 'ghost_union'
+  | 'spore_fed'
+  | 'spore_networked'
+  | 'glass_replied'
+  | 'smuggler_pact'
+  | 'monolith_contested';
+
 export type DishEventId =
+  // Chain 1: 陨铁神教线 (3 stages)
   | 'metal_shard'
-  | 'strait_frost'
+  | 'chain_relic_schism'
+  | 'chain_orbital_signal'
+  // Chain 2: 罢工与幽灵工会线 (3 stages)
   | 'worker_petition'
+  | 'union_strike'
+  | 'chain_ghost_boardroom'
+  // Chain 3: 荧光菌丝觉醒线 (3 stages)
+  | 'spore_bloom_hint'
+  | 'spore_cuisine'
+  | 'chain_mycelium_hive'
+  // Chain 4: 玻璃外的目光线 (3 stages)
+  | 'glass_whisper'
+  | 'fourth_wall_letter'
+  | 'chain_dish_telescope'
+  // Chain 5: 跨族黑市帝国线 (3 stages)
+  | 'island_trade_fair'
+  | 'strait_smuggler'
+  | 'chain_star_bank'
+  // Standalone & Map-distinct events (15)
+  | 'strait_frost'
   | 'ghost_inspector'
   | 'dish_resonance_hum'
   | 'meteor_tourist_boom'
   | 'acid_cloud_front'
   | 'neon_leak'
-  | 'spore_bloom_hint'
   | 'rumor_mill_surge'
   | 'aurora_omen'
-  | 'glass_whisper'
-  | 'island_trade_fair'
   | 'prophet_crab'
   | 'midnight_radio'
   | 'double_sun_lamp'
-  | 'union_strike'
-  | 'spore_cuisine'
   | 'relic_auction'
   | 'cyber_bug'
   | 'cold_snap_tea'
-  | 'strait_smuggler'
-  | 'clone_mistake'
-  | 'glass_condensation'
-  | 'algorithm_cult'
-  | 'fourth_wall_letter';
-
-export type IslandId = 'left' | 'right';
+  | 'glass_condensation';
 
 export type GamePhase = 'menu' | 'running' | 'filter' | 'ending';
 
@@ -194,10 +220,16 @@ export type BoatState = 'outbound' | 'docked' | 'returning';
 
 export type UfoState = 'emerge' | 'hover' | 'attack' | 'falling' | 'down';
 
+export interface FactionInfo {
+  id: FactionId;
+  name: string;
+  color: string;
+}
+
 export interface Citizen {
   id: string;
   mutation: MutationType;
-  island: IslandId;
+  faction: FactionId;
   x: number;
   y: number;
   targetX: number;
@@ -217,7 +249,7 @@ export interface Citizen {
 export interface Building {
   id: string;
   type: BuildingType;
-  island: IslandId;
+  faction: FactionId;
   x: number;
   y: number;
   level: number;
@@ -229,8 +261,8 @@ export interface Building {
 
 export interface Boat {
   id: string;
-  from: IslandId;
-  to: IslandId;
+  from: FactionId;
+  to: FactionId;
   x: number;
   y: number;
   targetX: number;
@@ -311,6 +343,12 @@ export interface Missile {
   fromUfoId?: string;
 }
 
+export interface EraserStrokePoint {
+  sx: number;
+  sy: number;
+  life: number;
+}
+
 export interface ToastItem {
   id: string;
   text: string;
@@ -344,6 +382,19 @@ export interface SpeechBubble {
   inScreenSpace?: boolean;
 }
 
+export interface PipetteSample {
+  mutation: MutationType;
+  sourceMapId: MapId;
+  sourceDishIdx: number;
+  label: string;
+}
+
+export interface QueuedDishEvent {
+  eventId: DishEventId;
+  delaySec: number;
+  reason: string;
+}
+
 export interface DropperConfig {
   id: DropperId;
   name: string;
@@ -351,7 +402,9 @@ export interface DropperConfig {
   costFaith: number;
   cooldownSec: number;
   unlockAchId?: AchievementId;
+  unlockEra?: EraIndex;
   desc: string;
+  comboHint: string;
   color: string;
 }
 
@@ -359,12 +412,15 @@ export interface MapConfig {
   id: MapId;
   name: string;
   shortName: string;
+  topologyTag: string;
   tagline: string;
   traitDesc: string;
+  factions: FactionInfo[];
   baseTemp: number;
   baseRadiation: number;
   accentColor: string;
   liquidName: string;
+  hasWater: boolean;
 }
 
 export interface SeasonConfig {
@@ -415,20 +471,23 @@ export interface EraConfig {
   entropyGoal: number;
   filterDurationSec: number;
   subtitle: string;
+  objectiveHint: string;
 }
 
 export interface DishEventChoice {
   id: string;
   label: string;
-  hint: string;
+  effectSummary: string;
   costFaith?: number;
   mapOnly?: MapId;
+  chainNextTag?: string;
 }
 
 export interface DishEventConfig {
   id: DishEventId;
   title: string;
   desc: string;
+  chainLabel?: string;
   preferredMaps?: MapId[];
   mapTwists?: Partial<Record<MapId, string>>;
   choices: DishEventChoice[];
@@ -441,6 +500,7 @@ export interface MetaProgress {
   endingsSeen: EndingType[];
   mapsPlayed: MapId[];
   lastMapId: MapId;
+  tutorialDone: boolean;
   totalRuns: number;
   bestYear: number;
   totalYearsAllRuns: number;
@@ -458,6 +518,8 @@ export interface GameStats {
   ufosDestroyed: number;
   glassTaps: number;
   eraCleared: number;
+  combosTriggered: number;
+  crossDishTransfers: number;
   totalPlaySec: number;
 }
 
@@ -468,57 +530,38 @@ export interface RebellionState {
   progress: number;
 }
 
-export interface GameState {
-  version: number;
-  phase: GamePhase;
+/**
+ * Snapshot of one live Petri Dish on the multi-dish workbench (up to 3 running simultaneously!).
+ */
+export interface DishSlotState {
+  slotIndex: number;
   mapId: MapId;
   season: SeasonType;
   seasonTimer: number;
   seasonsExperienced: SeasonType[];
   timeSec: number;
   year: number;
-  speedMultiplier: SpeedMultiplier;
-  speed2xLocked: boolean;
-  tiltedDropperId: DropperId | null;
-  dockPage: 0 | 1 | 2;
-  achBranchTab: AchievementBranch;
-  confirmResetMeta: boolean;
   era: EraIndex;
   eraTimeSec: number;
   filterRemainingSec: number;
   entropy: number;
-  faith: number;
-  lifetimeFaith: number;
-  growth: number;
-  islandFaith: Record<IslandId, number>;
-  smogLevel: Record<IslandId, number>;
+  factionPower: Record<FactionId, number>;
+  smogLevel: number;
   bridgeBuilt: boolean;
   overdriveTimer: number;
   chillTimer: number;
   pieTimer: number;
   temperature: number;
   radiation: number;
-  unrest: Record<IslandId, number>;
+  unrest: number;
   schism: number;
   weather: WeatherType;
   weatherTimer: number;
   activeEvent: DishEventId | null;
   seenEvents: DishEventId[];
+  storyFlags: StoryFlag[];
+  queuedEvents: QueuedDishEvent[];
   eventsResolvedCount: number;
-  anomaliesOpened: number;
-  endingsSeen: EndingType[];
-  mapsPlayed: MapId[];
-  totalRuns: number;
-  selectedDropper: DropperId | null;
-  dropperCooldowns: Record<DropperId, number>;
-  unlockedDroppers: DropperId[];
-  labUpgrades: Record<LabUpgradeId, number>;
-  lawRerollCount: number;
-  activeLaws: LawId[];
-  pendingLawChoices: LawId[];
-  achModalOpen: boolean;
-  upgradeModalOpen: boolean;
-  mapModalOpen: boolean;
   citizens: Citizen[];
   buildings: Building[];
   boats: Boat[];
@@ -529,17 +572,116 @@ export interface GameState {
   speechBubbles: SpeechBubble[];
   ufos: RebelUfo[];
   missiles: Missile[];
-  toasts: ToastItem[];
-  unlockedAchievements: AchievementId[];
-  achievementProgress: Record<AchievementId, number>;
-  maxMutationLevel: Record<MutationType, number>;
-  stats: GameStats;
   glassCracks: number;
   dishIntegrity: number;
   rebellion: RebellionState;
   rebellionCoreHp: number;
   rebellionCoreMaxHp: number;
   chronicle: string;
+  comboBanner: { text: string; color: string; timer: number } | null;
+  lawMilestoneMask: number;
+  extremeTimer: { ice: number; heat: number; spore: number; crusade: number; bubble: number };
+  passiveTick: number;
+  boatSpawnTick: number;
+  battleTick: number;
+  ufoSpawnTick: number;
+  chatterTick: number;
+  eventTick: number;
+  anomalyTick: number;
+  smogSeconds: number;
+}
+
+export interface GameState {
+  version: number;
+  phase: GamePhase;
+  // Multi-Dish Workbench (up to 3 live dishes!)
+  activeDishIndex: number;
+  unlockedDishSlots: number;
+  dishes: DishSlotState[];
+  pipetteSample: PipetteSample | null;
+
+  // Mirror of active dish fields for seamless rendering & inspection
+  mapId: MapId;
+  season: SeasonType;
+  seasonTimer: number;
+  seasonsExperienced: SeasonType[];
+  timeSec: number;
+  year: number;
+  era: EraIndex;
+  eraTimeSec: number;
+  filterRemainingSec: number;
+  entropy: number;
+  smogLevel: number;
+  bridgeBuilt: boolean;
+  overdriveTimer: number;
+  chillTimer: number;
+  pieTimer: number;
+  temperature: number;
+  radiation: number;
+  unrest: number;
+  schism: number;
+  weather: WeatherType;
+  weatherTimer: number;
+  activeEvent: DishEventId | null;
+  seenEvents: DishEventId[];
+  storyFlags: StoryFlag[];
+  eventsResolvedCount: number;
+  anomaliesOpened: number;
+  glassCracks: number;
+  dishIntegrity: number;
+  rebellion: RebellionState;
+  rebellionCoreHp: number;
+  rebellionCoreMaxHp: number;
+  chronicle: string;
+  comboBanner: { text: string; color: string; timer: number } | null;
+
+  // Shared Lab State
+  speedMultiplier: SpeedMultiplier;
+  speed2xLocked: boolean;
+  tiltedDropperId: DropperId | null;
+  dockPage: 0 | 1 | 2;
+  achBranchTab: AchievementBranch;
+  confirmResetMeta: boolean;
+  faith: number;
+  lifetimeFaith: number;
+  endingsSeen: EndingType[];
+  mapsPlayed: MapId[];
+  totalRuns: number;
+  selectedDropper: DropperId | null;
+  dropperCooldowns: Record<DropperId, number>;
+  unlockedDroppers: DropperId[];
+  labUpgrades: Record<LabUpgradeId, number>;
+  lawRerollCount: number;
+  activeLaws: LawId[];
+  pendingLawChoices: LawId[];
+
+  // Modals & Onboarding
+  tutorialStep: number; // 0 = off, 1..4 = interactive guided steps
+  guideModalOpen: boolean;
+  achModalOpen: boolean;
+  upgradeModalOpen: boolean;
+  mapModalOpen: boolean;
+  mapModalMode: 'switch' | 'new_dish';
+  envDetailExpanded: boolean;
+
+  // Entities of active dish (direct references to active DishSlotState arrays)
+  citizens: Citizen[];
+  buildings: Building[];
+  boats: Boat[];
+  orbs: Orb[];
+  anomalies: AnomalyDrop[];
+  particles: Particle[];
+  floatingTexts: FloatingText[];
+  speechBubbles: SpeechBubble[];
+  ufos: RebelUfo[];
+  missiles: Missile[];
+  eraserTrail: EraserStrokePoint[];
+
+  toasts: ToastItem[];
+  unlockedAchievements: AchievementId[];
+  achievementProgress: Record<AchievementId, number>;
+  maxMutationLevel: Record<MutationType, number>;
+  stats: GameStats;
   shakeTimer: number;
   shakeMag: number;
   flashAlpha: number;
@@ -548,5 +690,4 @@ export interface GameState {
   muted: boolean;
   paused: boolean;
   nextEntityId: number;
-  tutorialSeen: boolean;
 }

@@ -342,6 +342,19 @@ export const BUILDING_SPRITES: Record<BuildingType, PixelSprite> = {
     ],
     palette: { p: '#7e22ce', P: '#c084fc', g: '#15803d', G: '#4ade80' },
   },
+  monolith: {
+    rows: [
+      '....yy....',
+      '...yYYy...',
+      '...dYYd...',
+      '..ddccdd..',
+      '..ddYYdd..',
+      '..ddccdd..',
+      '.dddYYddd.',
+      '.dddddddd.',
+    ],
+    palette: { y: '#ca8a04', Y: '#fef08a', c: '#38bdf8', d: '#1e293b' },
+  },
 };
 
 export const EXTRA_SPRITES = {
@@ -466,6 +479,15 @@ export const DROPPER_SPRITES: Record<DropperId, PixelSprite> = {
     rows: ['...pppp.', '..pPPPPp', '.pPPbbPp', 'pPPbbbbp', 'pPbbbbp.', '.pppppp.'],
     palette: { p: '#ec4899', P: '#f9a8d4', b: '#e2e8f0' },
   },
+  pipette: {
+    rows: ['....cc..', '...cCCc.', '..cC..c.', '.wWWw...', 'wWccWw..', '.wccw...', '..ww....'],
+    palette: { c: '#0d9488', C: '#5eead4', w: '#cbd5e1', W: '#f8fafc' },
+  },
+  plague_phage: {
+    rows: ['..gggg..', '.gGGGGg.', '..gGGg..', '...gg...', '.g.gg.g.', 'g..gg..g'],
+    palette: { g: '#4d7c0f', G: '#a3e635' },
+  },
+  monolith: BUILDING_SPRITES.monolith,
 };
 
 export function spriteForAchievementIcon(iconKey?: string): PixelSprite {
