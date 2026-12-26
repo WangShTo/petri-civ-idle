@@ -1,3 +1,5 @@
+import { SCENES, nightAt } from '../core/acts';
+import { drawActBoat, drawActBuilding, drawActCitizen, drawActInfrastructure, drawActSickOverlays, drawActSkyline, drawActWar, drawNight } from './actWorld';
 import { BIOMES, getFactionBiomeStats } from '../core/biomes';
 import {
   DROPPER_BY_ID,
@@ -11,6 +13,7 @@ import { WORLD_RADIUS, WORLD_SIZE } from '../core/terrain';
 import { SEA_REGIONS } from '../core/ocean';
 import type {
   ActiveDrawer,
+  DropperId,
   FactionId,
   SpeedMultiplier,
   WeatherType,
@@ -33,7 +36,6 @@ import {
   BUILDING_SPRITES,
   DROPPER_SPRITES,
   EXTRA_SPRITES,
-  drawBiomeCitizenSprite,
   drawSprite,
   spriteForAchievementIcon,
 } from './sprites';
@@ -87,6 +89,11 @@ export class GameRenderer {
   private ctx: CanvasRenderingContext2D | null = null;
   private animTime = 0;
   private readonly ocean = new OceanView();
+  private expandedAct: string | null = null;
+  private actButtons: Rect[] = [];
+  private actCard: Rect = EMPTY_RECT;
+  private actPanel: Rect = EMPTY_RECT;
+  private actTools: Array<{ id: DropperId; rect: Rect }> = [];
 
   zones: HudHitZones = {
     speedBtn: { ...EMPTY_RECT },
@@ -131,7 +138,9 @@ export class GameRenderer {
 
     // 1. Ending modal
     if (st.phase === 'ending') {
-      if (hitRect(dz.endingRestartBtn, x, y)) {
+      if (hitRect(dz.endingEndlessBtn, x, y)) {
+        this.engine.continueEndless();
+      } else if (hitRect(dz.endingRestartBtn, x, y)) {
         this.engine.resetGame(true);
       } else if (hitRect(dz.endingSwitchMapBtn, x, y)) {
         this.engine.resetGame(true);
@@ -363,6 +372,32 @@ export class GameRenderer {
       this.engine.setActiveDrawer('menu');
       return true;
     }
+    const tool = this.actTools.find((control) => hitRect(control.rect, x, y));
+    if (tool) {
+      const f = this.engine.focusCard;
+      this.engine.focusCameraOn(f.x, f.y, 1.45);
+      this.engine.selectDropper(tool.id);
+      return true;
+    }
+    const choice = this.actButtons.findIndex((rect) => hitRect(rect, x, y));
+    if (choice >= 0) {
+      this.engine.selectActChoice(choice);
+      this.expandedAct = null;
+      return true;
+    }
+    if (this.expandedAct && hitRect(this.actPanel, x, y)) {
+      return true;
+    }
+    if (hitRect(this.actCard, x, y)) {
+      const f = this.engine.focusCard;
+      this.engine.focusCameraOn(f.x, f.y, 1.5);
+      if (f.decision) this.expandedAct = this.expandedAct === f.decision ? null : f.decision;
+      return true;
+    }
+    if (this.expandedAct && this.actPanel.width > 0) {
+      this.expandedAct = null;
+      return true;
+    }
     if (hitRect(this.zones.statusPillBtn, x, y)) {
       const dish = this.engine.activeDish();
       const prayer = dish.prayer;
@@ -453,14 +488,11 @@ export class GameRenderer {
     // 1. Deep space subtle grid background
     this.drawSpaceBackdrop(ctx, width, height, rebel);
 
-    // 2. A full-width ocean viewport with a movable camera.
+    // 2. A full-width ocean viewport with a movable camera (no ctx.clip for Douyin Canvas2D compatibility).
     const shakeX = st.shakeTimer > 0 ? (Math.random() - 0.5) * st.shakeMag * (st.shakeTimer / 0.3) : 0;
     const shakeY = st.shakeTimer > 0 ? (Math.random() - 0.5) * st.shakeMag * (st.shakeTimer / 0.3) : 0;
     this.zones.factionBadges = [];
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, stageTop - 6, width, stageBottom - stageTop + 6);
-    ctx.clip();
     this.ocean.drawSea(ctx, this.engine, this.animTime);
     ctx.save();
     ctx.translate(shakeX, shakeY);
@@ -475,12 +507,13 @@ export class GameRenderer {
     // 3. Slim Single Top Bar + Subtle Floating Status/Event/Zoom Controls
     this.drawSlimTopBar(ctx, width, topBarY, topBarH, capsule);
     this.drawFloatingStagePills(ctx, width, stageTop, bottomBarY, capsule);
+    this.drawActCard(ctx, width, stageTop, bottomBarY);
 
     // 4. Rebellion UFOs & Eraser Trail
     if (rebel) this.drawRebellionEntities(ctx, width, bottomBarY);
     this.drawEraserTrail(ctx);
     this.drawScreenSpacePopups(ctx);
-    this.drawMcToasts(ctx, width, stageTop + (st.tutorialStep > 0 ? 122 : 28), st.tutorialStep > 0 ? 1 : 2);
+    this.drawMcToasts(ctx, width, stageTop + (st.tutorialStep > 0 ? 122 : 91), st.tutorialStep > 0 ? 1 : 2);
 
     // 5. On-demand Lightweight Inspector Card OR Active Tool Pill
     if (st.inspectTarget && st.activeDrawer === 'none') {
@@ -520,16 +553,12 @@ export class GameRenderer {
   }
 
   private drawSpaceBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, rebel: boolean): void {
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-    if (rebel) {
-      grad.addColorStop(0, '#1e0b16');
-      grad.addColorStop(1, '#08050b');
-    } else {
-      grad.addColorStop(0, '#0f172a');
-      grad.addColorStop(1, '#060a14');
-    }
-    ctx.fillStyle = grad;
+    ctx.fillStyle = rebel ? '#120810' : '#091020';
     ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = rebel ? 'rgba(38,14,28,0.55)' : 'rgba(18,30,52,0.55)';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.45, Math.max(w, h) * 0.48, 0, Math.PI * 2);
+    ctx.fill();
 
     // Ultra-faint astronomical coordinate lines (Lightracer mood)
     ctx.strokeStyle = rebel ? 'rgba(244,63,94,0.06)' : 'rgba(56,189,248,0.045)';
@@ -629,7 +658,9 @@ export class GameRenderer {
     const statusDetail = followed
       ? `★ ${getFactionName(st.mapId, followed)} · ${watchedPrayer ? (watchedPrayer.kind === 'fire' ? '求雨 ›' : '求粮 ›') : st.liveStatusLine}`
       : st.liveStatusLine;
-    const statusText = `${mapCfg.shortName} · ${sea.icon}${Math.round(st.temperature)}° ${WEATHER_ICONS[st.weather]} · ${statusDetail}`;
+    const weatherIcon = st.weather === 'clear' && nightAt(dish.timeSec) > 0.52 ? '🌙' : WEATHER_ICONS[st.weather];
+    const climateText = weatherIcon === sea.icon ? `${sea.icon}${Math.round(st.temperature)}°` : `${sea.icon}${Math.round(st.temperature)}° ${weatherIcon}`;
+    const statusText = `${mapCfg.shortName} · ${climateText} · ${statusDetail}`;
     ctx.font = '9.5px system-ui, sans-serif';
     const maxPillW = st.pendingEventBanner ? w - 122 : w - 24;
     const pillW = Math.min(maxPillW, Math.max(136, Math.ceil(ctx.measureText(statusText).width) + 20));
@@ -708,6 +739,64 @@ export class GameRenderer {
     ctx.fillText(st.selectedDropper ? '💧' : '✋', modeR.x + 16, modeR.y + 20);
     ctx.textAlign = 'left';
     this.drawExpeditionControl(ctx, w, bottomBarY, inR.y);
+  }
+
+  private drawActCard(ctx: CanvasRenderingContext2D, width: number, stageTop: number, bottom: number): void {
+    this.actCard = EMPTY_RECT;
+    this.actPanel = EMPTY_RECT;
+    this.actTools = [];
+    this.actButtons = [];
+    const st = this.engine.state;
+    if (st.tutorialStep > 0 || st.phase !== 'running' || st.activeDrawer !== 'none' || st.activeEvent || st.pendingLawChoices.length) return;
+    const f = this.engine.focusCard;
+    const box = { x: 10, y: stageTop + 28, width: Math.min(width - 20, 468), height: 53 };
+    box.x = Math.floor((width - box.width) / 2);
+    this.actCard = box;
+    drawGlassCard(ctx, box, 'rgba(12,23,35,.92)', f.decision ? '#f2bc76' : 'rgba(113,191,195,.65)');
+    ctx.fillStyle = '#f6eadb';
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.fillText(f.title, box.x + 11, box.y + 19, box.width - 34);
+    ctx.fillStyle = f.decision ? '#ffc685' : '#b6d0d4';
+    ctx.font = '10px system-ui, sans-serif';
+    const tools = f.tools.filter((id) => this.engine.isDropperUnlocked(id));
+    const reserved = tools.length * 48;
+    ctx.fillText(f.detail, box.x + 11, box.y + 37, box.width - 24 - reserved);
+    ctx.fillStyle = '#e7cf95';
+    ctx.fillText('›', box.x + box.width - 13, box.y + 19);
+    for (const [i, id] of tools.entries()) {
+      const r = { x: box.x + box.width - 49 - i * 48, y: box.y + 24, width: 43, height: 21 };
+      drawGlassCard(ctx, r, 'rgba(28,66,74,.88)', '#498884');
+      ctx.fillStyle = '#cbf5e8';
+      ctx.fillText(DROPPER_BY_ID[id].shortName, r.x + 6, r.y + 14, r.width - 10);
+      this.actTools.push({ id, rect: r });
+    }
+    if (f.progress !== undefined) {
+      ctx.fillStyle = '#a0ecd2';
+      ctx.fillRect(box.x + 5, box.y + 48, (box.width - 10) * f.progress, 2);
+    }
+    if (!f.decision || this.expandedAct !== f.decision) return;
+    const scene = SCENES[f.decision];
+    const total = 52 + scene.options.length * 55;
+    const panel = { x: box.x, y: bottom - total - 8, width: box.width, height: total };
+    this.actPanel = panel;
+    drawGlassPanel(ctx, panel, '#e2ae72', 'rgba(12,22,34,.98)');
+    ctx.fillStyle = '#ffe2ae';
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.fillText('你的下一步', panel.x + 12, panel.y + 20);
+    ctx.fillStyle = '#b6ced3';
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.fillText(scene.text, panel.x + 12, panel.y + 36, panel.width - 24);
+    for (const [i, [label, effect]] of scene.options.entries()) {
+      const r = { x: panel.x + 9, y: panel.y + 44 + i * 55, width: panel.width - 18, height: 48 };
+      this.actButtons.push(r);
+      drawGlassCard(ctx, r, '#203540', '#568286');
+      ctx.fillStyle = '#eaffe9';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.fillText(label, r.x + 8, r.y + 17, r.width - 16);
+      ctx.fillStyle = '#b9d3cb';
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText(effect, r.x + 8, r.y + 34, r.width - 16);
+    }
   }
 
   private drawExpeditionControl(ctx: CanvasRenderingContext2D, width: number, bottom: number, controlTop: number): void {
@@ -853,6 +942,8 @@ export class GameRenderer {
       ctx.restore();
     }
 
+    if (!rebel) drawNight(ctx, this.engine, this.engine.terrain.canvasNight, topLeft.sx, topLeft.sy, drawSize);
+
     // Shore shimmer
     if (!frozen) {
       const shimmerCol = rebel
@@ -870,27 +961,7 @@ export class GameRenderer {
       }
     }
 
-    // Multi-span bridges
-    if (st.bridgeBuilt) {
-      for (const sp of this.engine.terrain.bridges) {
-        const p1 = this.engine.worldToScreen(sp.from.x, sp.from.y);
-        const p2 = this.engine.worldToScreen(sp.to.x, sp.to.y);
-        ctx.strokeStyle = '#78350f';
-        ctx.lineWidth = Math.max(4, 5.5 * st.camZoom);
-        ctx.beginPath();
-        ctx.moveTo(p1.sx, p1.sy);
-        ctx.lineTo(p2.sx, p2.sy);
-        ctx.stroke();
-        ctx.strokeStyle = '#d97706';
-        ctx.lineWidth = Math.max(2.5, 3.2 * st.camZoom);
-        ctx.setLineDash([5, 3]);
-        ctx.beginPath();
-        ctx.moveTo(p1.sx, p1.sy);
-        ctx.lineTo(p2.sx, p2.sy);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
+    drawActInfrastructure(ctx, this.engine, pixScale, t);
 
     // Sprite scale adapts smoothly with zoom! (crisp panoramic at 1.0x -> lush detail at 2.4x)
     const sprScale = Math.max(1.05, Math.min(2.6, pixScale * 1.12));
@@ -900,7 +971,9 @@ export class GameRenderer {
       const pt = this.engine.worldToScreen(tr.x, tr.y);
       if (!this.isMarkerVisible(pt.sx, pt.sy)) continue;
       const sprite = EXTRA_SPRITES[tr.kind] ?? EXTRA_SPRITES.pine;
+      ctx.globalAlpha = 1 - nightAt(d.timeSec) * 0.56;
       drawSprite(ctx, `dec_${tr.kind}`, sprite, pt.sx, pt.sy, sprScale * 0.85, true);
+      ctx.globalAlpha = 1;
     }
 
     // Diplomatic Alliance & War Lines
@@ -916,15 +989,29 @@ export class GameRenderer {
           const p2 = this.engine.worldToScreen(this.engine.terrain.factionCenters[b].x, this.engine.terrain.factionCenters[b].y);
           const fused = d.factionFusions[a]?.withFaction === b;
           ctx.save();
-          ctx.setLineDash(rel === 'allied' ? [6, 4] : [3, 3]);
-          ctx.lineDashOffset = -t * (rel === 'allied' ? 12 : 20);
           ctx.strokeStyle = fused ? 'rgba(250,204,21,0.82)' : rel === 'allied' ? 'rgba(56,189,248,0.68)' : 'rgba(239,68,68,0.68)';
           ctx.lineWidth = fused ? 2.5 : 1.8;
-          ctx.beginPath();
-          ctx.moveTo(p1.sx, p1.sy);
-          ctx.lineTo(p2.sx, p2.sy);
-          ctx.stroke();
-          ctx.setLineDash([]);
+          const dashLen = rel === 'allied' ? 6 : 3;
+          const gapLen = rel === 'allied' ? 4 : 3;
+          const period = dashLen + gapLen;
+          const dx = p2.sx - p1.sx;
+          const dy = p2.sy - p1.sy;
+          const totalDist = Math.hypot(dx, dy);
+          if (totalDist > 0.5) {
+            const ux = dx / totalDist;
+            const uy = dy / totalDist;
+            const shift = ((t * (rel === 'allied' ? 12 : 20)) % period + period) % period;
+            ctx.beginPath();
+            for (let dist = -shift; dist < totalDist; dist += period) {
+              const s0 = Math.max(0, dist);
+              const s1 = Math.min(totalDist, dist + dashLen);
+              if (s1 > s0) {
+                ctx.moveTo(p1.sx + ux * s0, p1.sy + uy * s0);
+                ctx.lineTo(p1.sx + ux * s1, p1.sy + uy * s1);
+              }
+            }
+            ctx.stroke();
+          }
           ctx.font = '10px system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(fused ? '👑' : rel === 'allied' ? '🕊' : '⚔', (p1.sx + p2.sx) / 2, (p1.sy + p2.sy) / 2 + 3);
@@ -938,12 +1025,13 @@ export class GameRenderer {
       if (st.factionAlive[fac] && (st.factionFood[fac] ?? 0) <= 6) {
         const cPt = this.engine.worldToScreen(this.engine.terrain.factionCenters[fac].x, this.engine.terrain.factionCenters[fac].y);
         const rad = 42 * st.camZoom;
-        const fg = ctx.createRadialGradient(cPt.sx, cPt.sy, 4, cPt.sx, cPt.sy, rad);
-        fg.addColorStop(0, 'rgba(180,83,9,0.34)');
-        fg.addColorStop(1, 'rgba(180,83,9,0)');
-        ctx.fillStyle = fg;
+        ctx.fillStyle = 'rgba(180,83,9,0.16)';
         ctx.beginPath();
         ctx.arc(cPt.sx, cPt.sy, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(180,83,9,0.20)';
+        ctx.beginPath();
+        ctx.arc(cPt.sx, cPt.sy, rad * 0.55, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -953,12 +1041,13 @@ export class GameRenderer {
       if (c.infected > 0) {
         const pt = this.engine.worldToScreen(c.x, c.y);
         const mr = (18 + Math.sin(t * 5 + c.x) * 3) * st.camZoom;
-        const mg = ctx.createRadialGradient(pt.sx, pt.sy, 2, pt.sx, pt.sy, mr);
-        mg.addColorStop(0, 'rgba(132,204,22,0.35)');
-        mg.addColorStop(1, 'rgba(132,204,22,0)');
-        ctx.fillStyle = mg;
+        ctx.fillStyle = 'rgba(132,204,22,0.16)';
         ctx.beginPath();
         ctx.arc(pt.sx, pt.sy, mr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(132,204,22,0.22)';
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy, mr * 0.55, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -984,7 +1073,7 @@ export class GameRenderer {
     for (const boat of st.boats) {
       const pt = this.engine.worldToScreen(boat.x, boat.y);
       const by = pt.sy + Math.sin(t * 4) * 1.5;
-      drawSprite(ctx, 'boat', EXTRA_SPRITES.boat, pt.sx, by, sprScale * 0.95, true);
+      drawActBoat(ctx, d, boat, pt.sx, by, sprScale * 0.83, t);
       if (boat.kind === 'war') {
         ctx.fillStyle = '#ef4444';
         ctx.fillRect(Math.round(pt.sx - 1), Math.round(by - 9 * sprScale * 0.6), 6, 3);
@@ -994,23 +1083,22 @@ export class GameRenderer {
     // Buildings
     for (const b of st.buildings) {
       const pt = this.engine.worldToScreen(b.x, b.y);
-      if (pt.sx < cx - r - 24 || pt.sx > cx + r + 24 || pt.sy < cy - r - 24 || pt.sy > cy + r + 24) continue;
+      if (!this.isMarkerVisible(pt.sx, pt.sy)) continue;
       ctx.fillStyle = 'rgba(0,0,0,0.32)';
       ctx.fillRect(pt.sx - 6 * sprScale * 0.7, pt.sy + 3.5 * sprScale * 0.7, 12 * sprScale * 0.7, 2.5);
-      ctx.save();
-      if (b.type === 'farm' && (st.factionFood[b.faction] ?? 20) <= 6) {
-        ctx.filter = 'sepia(0.85) brightness(0.75)';
+      if (!drawActBuilding(ctx, this.engine, b, pt.sx, pt.sy, sprScale, t)) {
+        drawSprite(ctx, `bld_${b.type}`, BUILDING_SPRITES[b.type], pt.sx, pt.sy, sprScale * 1.05, true);
       }
-      drawSprite(ctx, `bld_${b.type}`, BUILDING_SPRITES[b.type], pt.sx, pt.sy, sprScale * 1.05, true);
-      ctx.restore();
+      if (b.type === 'farm' && (st.factionFood[b.faction] ?? 20) <= 6) {
+        ctx.fillStyle = 'rgba(138,88,28,0.42)';
+        ctx.fillRect(pt.sx - 6 * sprScale * 0.7, pt.sy - 6 * sprScale * 0.7, 12 * sprScale * 0.7, 10 * sprScale * 0.7);
+      }
 
       if (b.type === 'tomb') {
-        const cg = ctx.createRadialGradient(pt.sx, pt.sy + 2, 1, pt.sx, pt.sy + 2, (st.mourningTimer > 0 ? 16 : 9) * st.camZoom);
-        cg.addColorStop(0, st.mourningTimer > 0 ? 'rgba(254,249,195,0.65)' : 'rgba(254,240,138,0.28)');
-        cg.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = cg;
+        const tr = (st.mourningTimer > 0 ? 15 : 9) * st.camZoom;
+        ctx.fillStyle = st.mourningTimer > 0 ? 'rgba(254,249,195,0.28)' : 'rgba(254,240,138,0.16)';
         ctx.beginPath();
-        ctx.arc(pt.sx, pt.sy + 2, 16 * st.camZoom, 0, Math.PI * 2);
+        ctx.arc(pt.sx, pt.sy + 2, tr, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -1030,16 +1118,22 @@ export class GameRenderer {
       }
     }
 
+    drawActSkyline(ctx, this.engine, pixScale, t);
+    drawActWar(ctx, this.engine, pixScale, t);
+    drawActSickOverlays(ctx, this.engine, sprScale);
+
     // Relics / Anomaly drops
     for (const a of st.anomalies) {
       const pt = this.engine.worldToScreen(a.x, a.y);
       const bob = Math.sin(a.bobPhase) * 2.5;
-      const g = ctx.createRadialGradient(pt.sx, pt.sy + bob, 2, pt.sx, pt.sy + bob, 13 * st.camZoom);
-      g.addColorStop(0, 'rgba(253,224,71,0.55)');
-      g.addColorStop(1, 'rgba(253,224,71,0)');
-      ctx.fillStyle = g;
+      const ar = 13 * st.camZoom;
+      ctx.fillStyle = 'rgba(253,224,71,0.20)';
       ctx.beginPath();
-      ctx.arc(pt.sx, pt.sy + bob, 13 * st.camZoom, 0, Math.PI * 2);
+      ctx.arc(pt.sx, pt.sy + bob, ar, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(253,224,71,0.28)';
+      ctx.beginPath();
+      ctx.arc(pt.sx, pt.sy + bob, ar * 0.55, 0, Math.PI * 2);
       ctx.fill();
       const spr = a.kind === 'bottle' ? EXTRA_SPRITES.bottle : a.kind === 'core' ? EXTRA_SPRITES.core : EXTRA_SPRITES.crate;
       drawSprite(ctx, `anm_${a.kind}`, spr, pt.sx, pt.sy + bob, sprScale, true);
@@ -1049,12 +1143,14 @@ export class GameRenderer {
     for (const fire of st.fires) {
       const pt = this.engine.worldToScreen(fire.x, fire.y);
       const flick = Math.sin(t * 14 + fire.x) * 2.5;
-      const fg = ctx.createRadialGradient(pt.sx, pt.sy, 2, pt.sx, pt.sy, (16 + flick) * st.camZoom);
-      fg.addColorStop(0, 'rgba(251,146,60,0.62)');
-      fg.addColorStop(1, 'rgba(239,68,68,0)');
-      ctx.fillStyle = fg;
+      const fr = (16 + flick) * st.camZoom;
+      ctx.fillStyle = 'rgba(239,68,68,0.20)';
       ctx.beginPath();
-      ctx.arc(pt.sx, pt.sy, (16 + flick) * st.camZoom, 0, Math.PI * 2);
+      ctx.arc(pt.sx, pt.sy, fr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(251,146,60,0.32)';
+      ctx.beginPath();
+      ctx.arc(pt.sx, pt.sy, fr * 0.55, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#ef4444';
       ctx.fillRect(Math.round(pt.sx - 4), Math.round(pt.sy - 4), 8, 7);
@@ -1065,7 +1161,7 @@ export class GameRenderer {
     // Citizens with Biome-Colored Pixel Outfits + Dual-Tone Fused Armor & Banners!
     for (const c of st.citizens) {
       const pt = this.engine.worldToScreen(c.x, c.y);
-      if (pt.sx < cx - r - 20 || pt.sx > cx + r + 20 || pt.sy < cy - r - 20 || pt.sy > cy + r + 20) continue;
+      if (!this.isMarkerVisible(pt.sx, pt.sy) || (c.illness?.mode === 'indoors' && !c.heldByGod)) continue;
 
       const bio = getFactionBiomeStats(d, c.faction);
       const bob =
@@ -1088,24 +1184,21 @@ export class GameRenderer {
       }
 
       if (c.infected > 0) {
-        ctx.strokeStyle = '#84cc16';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(pt.sx, cyPos, 6.5 * st.camZoom, 0, Math.PI * 2);
-        ctx.stroke();
+        const px = Math.round(pt.sx);
+        const py = Math.round(cyPos);
+        const rPx = Math.max(4, Math.round(5.5 * st.camZoom));
+        ctx.fillStyle = '#84cc16';
+        ctx.fillRect(px - rPx, py - rPx, 2, 2);
+        ctx.fillRect(px + rPx - 2, py - rPx, 2, 2);
+        ctx.fillRect(px - rPx, py + rPx - 2, 2, 2);
+        ctx.fillRect(px + rPx - 2, py + rPx - 2, 2, 2);
+        if (Math.floor(t * 6 + c.stepPhase) % 2 === 0) {
+          ctx.fillStyle = '#bef264';
+          ctx.fillRect(px - 1, py - rPx - 2, 2, 2);
+        }
       }
 
-      // Draw biome-costumed pixel citizen!
-      drawBiomeCitizenSprite(
-        ctx,
-        c.mutation,
-        bio.biome,
-        bio.fusedWith,
-        bio.outfit,
-        pt.sx,
-        cyPos,
-        sprScale * (c.legendName ? 1.2 : 1.0),
-      );
+      drawActCitizen(ctx, this.engine, c, pt.sx, cyPos, sprScale, t, bio.outfit);
 
       // Carry item / War banner (Dual-Color Banner if Fused Alliance!)
       if (c.carry === 'banner' || c.role === 'rebel') {
@@ -1131,6 +1224,13 @@ export class GameRenderer {
       } else if (c.carry === 'candle' || c.state === 'mourn') {
         ctx.fillStyle = '#fef9c3';
         ctx.fillRect(Math.round(pt.sx + 4), Math.round(cyPos - 2), 2, 4);
+      } else if (['grain', 'crate', 'wood'].includes(c.carry)) {
+        const bx = Math.round(pt.sx + 4 * sprScale * 0.7);
+        const by = Math.round(cyPos - 3);
+        ctx.fillStyle = '#765041';
+        ctx.fillRect(bx, by, 6, 5);
+        ctx.fillStyle = c.carry === 'grain' ? '#f2ce7a' : '#c89667';
+        ctx.fillRect(bx + 1, by + 1, 5, 2);
       } else if (c.carry === 'spear' || c.carry === 'rifle') {
         ctx.fillStyle = c.carry === 'rifle' ? '#94a3b8' : '#e2e8f0';
         ctx.fillRect(Math.round(pt.sx + 4), Math.round(cyPos - 5), 1.5, 8);
@@ -1186,16 +1286,21 @@ export class GameRenderer {
       const wx = wv.originX + wv.dirX * wv.pos;
       const wy = wv.originY + wv.dirY * wv.pos;
       const pt = this.engine.worldToScreen(wx, wy);
-      const ang = Math.atan2(wv.dirY, wv.dirX);
+      const perpX = -wv.dirY;
+      const perpY = wv.dirX;
       const hw = (wv.width * 0.5) * pixScale;
-      ctx.save();
-      ctx.translate(pt.sx, pt.sy);
-      ctx.rotate(ang);
-      ctx.fillStyle = 'rgba(14,165,233,0.52)';
-      ctx.fillRect(-10 * st.camZoom, -hw, 14 * st.camZoom, hw * 2);
-      ctx.fillStyle = 'rgba(224,242,254,0.88)';
-      ctx.fillRect(1 * st.camZoom, -hw, 5 * st.camZoom, hw * 2);
-      ctx.restore();
+      const step = Math.max(4, Math.round(5 * st.camZoom));
+      const count = Math.max(4, Math.floor((hw * 2) / step));
+      for (let i = 0; i <= count; i++) {
+        const u = (i / count) * 2 - 1;
+        const jag = Math.sin(i * 1.9 + t * 8) * 3 * st.camZoom;
+        const sx = Math.round(pt.sx + perpX * u * hw + wv.dirX * jag);
+        const sy = Math.round(pt.sy + perpY * u * hw + wv.dirY * jag);
+        ctx.fillStyle = 'rgba(14,165,233,0.58)';
+        ctx.fillRect(sx - Math.round(wv.dirX * step) - 2, sy - Math.round(wv.dirY * step) - 2, step + 2, step + 2);
+        ctx.fillStyle = i % 2 === 0 ? '#e0f2fe' : '#bae6fd';
+        ctx.fillRect(sx - 2, sy - 2, Math.max(3, Math.round(step * 0.7)), Math.max(3, Math.round(step * 0.7)));
+      }
     }
 
     // Orbs & Particles
@@ -1228,6 +1333,16 @@ export class GameRenderer {
     }
 
     // Clean Tribe / Biome Badges (ultra-concise!)
+    const placedLabels: Rect[] = [];
+    const overlapsAny = (r: Rect): boolean =>
+      placedLabels.some((p) => r.x < p.x + p.width + 2 && r.x + r.width + 2 > p.x && r.y < p.y + p.height + 2 && r.y + r.height + 2 > p.y);
+    const placeNonOverlapping = (r: Rect): Rect => {
+      const out = { ...r };
+      for (let tries = 0; tries < 5 && overlapsAny(out); tries++) out.y -= out.height + 3;
+      placedLabels.push(out);
+      return out;
+    };
+
     for (const fac of actFacs) {
       if (!st.factionAlive[fac]) continue;
       const center = this.engine.terrain.factionCenters[fac];
@@ -1247,6 +1362,7 @@ export class GameRenderer {
       ctx.font = 'bold 9px system-ui, sans-serif';
       const lw = Math.ceil(ctx.measureText(label).width) + 10;
       const pill: Rect = { x: Math.round(pt.sx - lw / 2), y: Math.round(pt.sy - 8), width: lw, height: 15 };
+      placedLabels.push(pill);
       this.zones.factionBadges.push({ faction: fac, rect: { ...pill, y: pill.y - 4, height: pill.height + 8 } });
       const selected = st.inspectTarget?.kind === 'faction' && st.inspectTarget.faction === fac;
       drawGlassCard(
@@ -1261,35 +1377,40 @@ export class GameRenderer {
       ctx.textAlign = 'left';
     }
 
-    // Concise Speech Bubbles (only shown when zoomed in >=1.25x OR urgent danger so panoramic view stays clean!)
+    // Concise Speech Bubbles (dedup nearby identical text + stack cleanly so none collide!)
+    const shownBubbles: Array<{ text: string; sx: number; sy: number }> = [];
     for (const s of st.speechBubbles) {
       if (s.inScreenSpace) continue;
       if (st.camZoom < 1.25 && !s.danger) continue;
       const pt = this.engine.worldToScreen(s.x, s.y);
+      if (shownBubbles.some((b) => b.text === s.text && Math.hypot(b.sx - pt.sx, b.sy - pt.sy) < 52)) continue;
       ctx.save();
       ctx.globalAlpha = Math.min(1, s.life / 0.6);
       ctx.font = 'bold 9px system-ui, sans-serif';
       const bw = Math.ceil(ctx.measureText(s.text).width) + 10;
-      const br: Rect = { x: Math.round(pt.sx - bw / 2), y: Math.round(pt.sy - 14), width: bw, height: 15 };
+      const br = placeNonOverlapping({ x: Math.round(pt.sx - bw / 2), y: Math.round(pt.sy - 14), width: bw, height: 15 });
+      shownBubbles.push({ text: s.text, sx: pt.sx, sy: br.y });
       drawGlassCard(ctx, br, s.danger ? 'rgba(69,10,26,0.9)' : 'rgba(10,16,30,0.88)', s.danger ? '#fb7185' : 'rgba(148,163,184,0.45)');
       ctx.fillStyle = s.danger ? '#fecdd3' : '#e2e8f0';
       ctx.textAlign = 'center';
-      ctx.fillText(s.text, pt.sx, br.y + 11);
+      ctx.fillText(s.text, br.x + br.width / 2, br.y + 11);
       ctx.restore();
     }
 
-    // World-space Floating Texts
+    // World-space Floating Texts (avoid colliding with faction badges & speech bubbles!)
     for (const f of st.floatingTexts) {
       if (f.inScreenSpace) continue;
       const pt = this.engine.worldToScreen(f.x, f.y);
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, f.life / 0.5));
       ctx.font = 'bold 10.5px system-ui, sans-serif';
+      const fw = Math.ceil(ctx.measureText(f.text).width) + 6;
+      const fr = placeNonOverlapping({ x: Math.round(pt.sx - fw / 2), y: Math.round(pt.sy - 11), width: fw, height: 13 });
       ctx.textAlign = 'center';
       ctx.fillStyle = '#020617';
-      ctx.fillText(f.text, pt.sx + 1, pt.sy + 1);
+      ctx.fillText(f.text, pt.sx + 1, fr.y + 11);
       ctx.fillStyle = f.color;
-      ctx.fillText(f.text, pt.sx, pt.sy);
+      ctx.fillText(f.text, pt.sx, fr.y + 10);
       ctx.restore();
     }
 
@@ -1299,13 +1420,11 @@ export class GameRenderer {
       const ratio = Math.max(0, st.decreeBeam.timer / st.decreeBeam.maxTimer);
       const beamW = 30 + (1 - ratio) * 44;
       ctx.save();
-      ctx.globalAlpha = Math.min(0.68, ratio * 0.9);
-      const bg = ctx.createLinearGradient(cx - beamW, cy, cx + beamW, cy);
-      bg.addColorStop(0, 'rgba(0,0,0,0)');
-      bg.addColorStop(0.5, st.decreeBeam.color);
-      bg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = bg;
+      ctx.fillStyle = st.decreeBeam.color;
+      ctx.globalAlpha = Math.min(0.24, ratio * 0.35);
       ctx.fillRect(cx - beamW, cy - r, beamW * 2, r * 2);
+      ctx.globalAlpha = Math.min(0.52, ratio * 0.72);
+      ctx.fillRect(cx - beamW * 0.42, cy - r, beamW * 0.84, r * 2);
       ctx.restore();
     }
 
@@ -1330,12 +1449,10 @@ export class GameRenderer {
     const st = this.engine.state;
     const t = this.animTime;
     if (st.weather === 'aurora') {
-      const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy);
-      g.addColorStop(0, 'rgba(74,222,128,0.14)');
-      g.addColorStop(0.5, 'rgba(56,189,248,0.12)');
-      g.addColorStop(1, 'rgba(192,132,252,0.14)');
-      ctx.fillStyle = g;
-      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.fillStyle = 'rgba(74,222,128,0.10)';
+      ctx.fillRect(cx - r, cy - r, r * 2, r);
+      ctx.fillStyle = 'rgba(56,189,248,0.09)';
+      ctx.fillRect(cx - r, cy - r * 0.4, r * 2, r * 1.4);
     } else if (st.weather === 'blizzard' || st.season === 'winter') {
       ctx.fillStyle = 'rgba(224,242,254,0.65)';
       for (let i = 0; i < 20; i++) {

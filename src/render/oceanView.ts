@@ -1,3 +1,4 @@
+import { nightAt } from '../core/acts';
 import type { GameEngine } from '../core/engine';
 import { expeditionPosition, SEA_REGIONS } from '../core/ocean';
 import { WORLD_HALF, WORLD_RADIUS } from '../core/terrain';
@@ -11,30 +12,54 @@ function noise(x: number, y: number): number {
 export class OceanView {
   private readonly fog = document.createElement('canvas');
   private readonly puff = document.createElement('canvas');
+  private readonly seaBg = document.createElement('canvas');
+  private readonly holeStamp = document.createElement('canvas');
 
   constructor() {
     this.puff.width = 128;
     this.puff.height = 78;
     const ctx = this.puff.getContext('2d');
-    if (!ctx) return;
-    ctx.scale(1.62, 1);
-    const cloud = ctx.createRadialGradient(39, 38, 4, 39, 38, 38);
-    cloud.addColorStop(0, 'rgba(234,244,249,0.94)');
-    cloud.addColorStop(0.55, 'rgba(200,220,234,0.7)');
-    cloud.addColorStop(1, 'rgba(148,180,204,0)');
-    ctx.fillStyle = cloud;
-    ctx.fillRect(0, 0, 79, 78);
+    if (ctx) {
+      ctx.scale(1.62, 1);
+      const cloud = ctx.createRadialGradient(39, 38, 4, 39, 38, 38);
+      cloud.addColorStop(0, 'rgba(234,244,249,0.94)');
+      cloud.addColorStop(0.55, 'rgba(200,220,234,0.7)');
+      cloud.addColorStop(1, 'rgba(148,180,204,0)');
+      ctx.fillStyle = cloud;
+      ctx.fillRect(0, 0, 79, 78);
+    }
+
+    this.seaBg.width = 2;
+    this.seaBg.height = 256;
+    const sctx = this.seaBg.getContext('2d');
+    if (sctx) {
+      const fill = sctx.createLinearGradient(0, 0, 0, 256);
+      fill.addColorStop(0, '#0c304c');
+      fill.addColorStop(0.56, '#164d67');
+      fill.addColorStop(1, '#10364f');
+      sctx.fillStyle = fill;
+      sctx.fillRect(0, 0, 2, 256);
+    }
+
+    this.holeStamp.width = 128;
+    this.holeStamp.height = 128;
+    const hctx = this.holeStamp.getContext('2d');
+    if (hctx) {
+      const hole = hctx.createRadialGradient(64, 64, 41, 64, 64, 64);
+      hole.addColorStop(0, '#000');
+      hole.addColorStop(1, 'rgba(0,0,0,0)');
+      hctx.fillStyle = hole;
+      hctx.fillRect(0, 0, 128, 128);
+    }
   }
 
   drawSea(ctx: CanvasRenderingContext2D, engine: GameEngine, time: number): void {
     const { viewWidth, stageTop, stageBottom } = engine.dish;
     const topLeft = engine.screenToWorld(0, stageTop);
     const bottomRight = engine.screenToWorld(viewWidth, stageBottom);
-    const fill = ctx.createLinearGradient(0, stageTop, 0, stageBottom);
-    fill.addColorStop(0, '#0c304c');
-    fill.addColorStop(0.56, '#164d67');
-    fill.addColorStop(1, '#10364f');
-    ctx.fillStyle = fill;
+    ctx.drawImage(this.seaBg, 0, stageTop, viewWidth, Math.max(1, stageBottom - stageTop));
+    const night = nightAt(engine.activeDish().timeSec);
+    ctx.fillStyle = `rgba(7,15,37,${night * 0.62})`;
     ctx.fillRect(0, stageTop, viewWidth, stageBottom - stageTop);
     ctx.strokeStyle = 'rgba(152,221,229,0.17)';
     ctx.lineWidth = 1;
@@ -89,6 +114,9 @@ export class OceanView {
       }
     }
     mask.globalAlpha = 1;
+    const night = nightAt(engine.activeDish().timeSec);
+    mask.fillStyle = `rgba(17,28,59,${night * 0.64})`;
+    mask.fillRect(0, 0, width, height);
     mask.globalCompositeOperation = 'destination-out';
     const clear = (x: number, y: number, size: number) => {
       const p = engine.worldToScreen(x, y);
@@ -96,11 +124,7 @@ export class OceanView {
       const py = p.sy - stageTop;
       const r = size * scale;
       if (px + r < 0 || px - r > width || py + r < 0 || py - r > height) return;
-      const hole = mask.createRadialGradient(px, py, r * 0.65, px, py, r);
-      hole.addColorStop(0, '#000');
-      hole.addColorStop(1, 'rgba(0,0,0,0)');
-      mask.fillStyle = hole;
-      mask.fillRect(px - r, py - r, r * 2, r * 2);
+      mask.drawImage(this.holeStamp, px - r, py - r, r * 2, r * 2);
     };
     clear(WORLD_HALF, WORLD_HALF, 148);
     clear(80, 117, 88);

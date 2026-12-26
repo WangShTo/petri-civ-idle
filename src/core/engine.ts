@@ -1,3 +1,4 @@
+import { actFocus, addLandmark, chooseAct, createWar, interveneInFinale, interveneInWar, newActs, seedActMap } from './acts';
 import { SfxManager } from '../audio/sfx';
 import type { PlatformAdapter } from '../platform/adapter';
 import { BIOMES, defaultFactionBiomesForMap, getFusionRecipe } from './biomes';
@@ -170,7 +171,17 @@ export class GameEngine implements SimHost {
     this.usedChillThisRun = checkpoint.usedChill;
     const dish = this.activeDish();
     this.terrain.generate(dish.mapId, dish.terrainMods, dish.factionBiomes);
+    this.state.dropperCooldowns.black_obelisk ??= 0;
     for (const slot of this.state.dishes) {
+      if (!slot.acts) {
+        slot.acts = newActs();
+        if (slot.era === 3) slot.era = 2;
+        slot.pendingEventBanner = null;
+        slot.activeEvent = null;
+        slot.queuedEvents = [];
+        seedActMap(slot, this.terrain);
+        this.state.pendingLawChoices = [];
+      }
       for (const citizen of slot.citizens) {
         if (slot === dish && citizen.heldByGod && !this.terrain.isWalkable(citizen.x, citizen.y, dish.bridgeBuilt, this.isSeaFrozenIn(dish))) {
           const land = this.terrain.pickPointInFaction(citizen.faction);
@@ -403,6 +414,7 @@ export class GameEngine implements SimHost {
     return {
       slotIndex,
       mapId,
+      acts: newActs(),
       season: startSeason,
       seasonTimer: 0,
       seasonsExperienced: [startSeason],
@@ -788,6 +800,7 @@ export class GameEngine implements SimHost {
       this.spawnOrbIn(d, c.x + 8, c.y - 10, 4, 'faith');
     }
     d.peakPopulation = d.citizens.length;
+    seedActMap(d, ter);
   }
 
   // ---- v7.0 Minimalist Drawer, Inspector & Camera Controls ----
@@ -988,12 +1001,19 @@ export class GameEngine implements SimHost {
     if (index === this.state.activeDishIndex) return;
     this.sfx.playTap();
     this.clearOpeningRescue();
+    this.state.tutorialStep = 0;
     this.state.activeDishIndex = index;
+    this.state.ending = null;
+    this.state.phase = 'running';
     const d = this.activeDish();
     this.terrain.generate(d.mapId, d.terrainMods, d.factionBiomes);
     this.resetCamera();
     this.state.inspectTarget = null;
     this.syncActiveDishToState();
+    if (d.acts.outcome && !d.acts.endless) {
+      this.state.phase = 'ending';
+      this.state.ending = d.acts.outcome;
+    }
   }
 
   openNewDishModal(): void {
@@ -1059,7 +1079,20 @@ export class GameEngine implements SimHost {
     }
     this.state.mapModalOpen = false;
     this.state.activeDrawer = 'none';
-    this.resetGame(false, mapId);
+    const existing = this.state.dishes.findIndex((dish) => dish.mapId === mapId);
+    if (existing >= 0) {
+      this.switchDish(existing);
+    } else {
+      const index = this.state.dishes.length;
+      const slot = this.createDishSlot(index, mapId);
+      this.state.dishes.push(slot);
+      this.switchDish(index);
+      this.seedDish(slot, this.terrain);
+      this.syncActiveDishToState();
+      if (!this.state.mapsPlayed.includes(mapId)) this.state.mapsPlayed.push(mapId);
+      if (this.state.mapsPlayed.length >= 3) this.unlockAchievement('world_wanderer');
+    }
+    this.saveRun();
     this.pushInfoToast(`已切换世界：【${MAP_BY_ID[mapId].name}】`, 'info');
   }
 
@@ -1075,7 +1108,7 @@ export class GameEngine implements SimHost {
   isDropperUnlocked(id: DropperId): boolean {
     const cfg = DROPPER_BY_ID[id];
     if (this.state.unlockedDroppers.includes(id)) return true;
-    if (!cfg.unlockAchId && (cfg.unlockEra ?? 0) <= this.activeDish().era) return true;
+    if ((!cfg.unlockAchId || id === 'plague_phage' || id === 'plague_mist') && (cfg.unlockEra ?? 0) <= this.activeDish().era) return true;
     return false;
   }
 
@@ -1230,7 +1263,7 @@ export class GameEngine implements SimHost {
 
   cycleDockPage(delta: 1 | -1 = 1): void {
     this.sfx.playTap();
-    this.state.dockPage = (((this.state.dockPage + delta) % 3 + 3) % 3) as 0 | 1 | 2;
+    this.state.dockPage = (((this.state.dockPage + delta) % 4 + 4) % 4) as 0 | 1 | 2 | 3;
   }
 
   selectDropper(id: DropperId | null, closeDrawer = true): void {
@@ -2227,6 +2260,30 @@ export class GameEngine implements SimHost {
     this.sfx.playCombo();
   }
 
+  get focusCard() {
+    const d = this.activeDish();
+    return actFocus(d, this.terrain.factionCenters[d.acts.leader ?? this.terrain.activeFactions[0]]);
+  }
+
+  selectActChoice(index: number): boolean {
+    const accepted = chooseAct(this, this.activeDish(), this.terrain, index);
+    if (accepted) {
+      this.sfx.playTap();
+      this.syncActiveDishToState();
+      this.saveRun();
+    }
+    return accepted;
+  }
+
+  continueEndless(): void {
+    if (this.state.phase !== 'ending') return;
+    this.activeDish().acts.endless = true;
+    this.state.phase = 'running';
+    this.state.ending = null;
+    this.state.paused = false;
+    this.saveRun();
+  }
+
   private applyDropper(id: DropperId, wx: number, wy: number): void {
     const d = this.activeDish();
     const rescue = this.state.tutorialStep === 1 ? this.openingRescue : null;
@@ -2250,14 +2307,35 @@ export class GameEngine implements SimHost {
       return;
     }
 
-    this.consumeDropper(id);
-    this.adapter.vibrateLight();
     const rawFac = this.terrain.factionAt(wx, wy);
     const fac = d.factionTerritory[rawFac] ?? rawFac;
     const isWaterDrop = this.terrain.heightAt(wx, wy) < 0.415;
     const landPt = !isWaterDrop && this.terrain.isInsideDish(wx, wy) ? { x: wx, y: wy } : this.terrain.pickPointInFaction(rawFac);
 
+    if (id === 'black_obelisk' && (isWaterDrop || !d.citizens.some((c) => c.faction === fac && Math.hypot(c.x - wx, c.y - wy) < 45))) {
+      this.addFloatingTextIn(d, wx, wy, '请投放在有居民的陆地上', '#d8b4fe');
+      return;
+    }
+    if (id === 'necropolis' && !d.buildings.some((b) => b.type === 'tomb' && b.faction === fac && Math.hypot(b.x - wx, b.y - wy) < 25 && b.active)) {
+      this.addFloatingTextIn(d, wx, wy, '需要一座尚未举行引魂仪式的墓碑', '#a5f3fc');
+      return;
+    }
+    if (id === 'cyber_patch' && (d.factionTech[fac] < 3 || !d.acts.route || !d.citizens.some((c) => c.faction === fac && c.mutation === 'primitive' && c.infected <= 0))) {
+      this.addFloatingTextIn(d, wx, wy, '需要已分岔的现代文明与健康志愿者', '#a5f3fc');
+      return;
+    }
+    this.consumeDropper(id);
+    this.adapter.vibrateLight();
+    interveneInWar(this, d, id, landPt);
+    interveneInFinale(this, d, id, landPt);
     switch (id) {
+      case 'black_obelisk':
+        this.sfx.playDrop('totem');
+        addLandmark(d, 'obelisk', fac, landPt);
+        d.acts.obelisks.push({ point: landPt, faction: fac, elapsed: 0 });
+        this.spawnBurstIn(d, landPt.x, landPt.y, '#c084fc', 22, 'spark');
+        this.addSpeechBubbleIn(d, landPt.x, landPt.y, '那座碑在呼唤我们');
+        break;
       case 'seed_life': {
         this.sfx.playDrop('spark');
         this.spawnBurstIn(d, landPt.x, landPt.y, '#86efac', 14, 'spark');
@@ -2419,11 +2497,6 @@ export class GameEngine implements SimHost {
         d.unrest = Math.max(0, d.unrest - 16);
         d.schism = Math.max(0, d.schism - 18);
         d.riotActive = false;
-        if (d.activeWar && (d.activeWar.attacker === fac || d.activeWar.defender === fac)) {
-          setRelation(d, d.activeWar.attacker, d.activeWar.defender, 'allied');
-          d.activeWar = null;
-          d.mourningTimer = 8;
-        }
         if (target) {
           const alreadyAllied = getRelation(d, fac, target) === 'allied';
           this.formAllianceIn(d, this.terrain, fac, target);
@@ -2486,15 +2559,6 @@ export class GameEngine implements SimHost {
         if (rivals.length > 0) {
           const foe = rivals[Math.floor(Math.random() * rivals.length)];
           this.startWarIn(d, fac, foe, '神明吹响战争号角');
-          // Rally 3 nearby warriors with spears & banners
-          let armed = 0;
-          for (const c of d.citizens) {
-            if (armed < 4 && c.faction === fac) {
-              c.role = 'soldier';
-              c.carry = armed === 0 ? 'banner' : d.factionTech[fac] >= 2 ? 'rifle' : 'spear';
-              armed += 1;
-            }
-          }
           this.spawnBurstIn(d, landPt.x, landPt.y, '#ef4444', 18, 'ring');
           this.addSpeechBubbleIn(d, landPt.x, landPt.y - 10, pickContextLine('war_horn'), true);
         } else {
@@ -2560,7 +2624,7 @@ export class GameEngine implements SimHost {
         this.sfx.playDrop('oil');
         let infected = 0;
         for (const c of d.citizens) {
-          if (!c.immune && Math.hypot(c.x - landPt.x, c.y - landPt.y) <= 44) {
+          if (!c.immune && Math.hypot(c.x - landPt.x, c.y - landPt.y) <= 29) {
             c.infected = Math.max(c.infected, 18);
             infected += 1;
           }
@@ -2616,11 +2680,9 @@ export class GameEngine implements SimHost {
       case 'necropolis': {
         this.sfx.playDrop('totem');
         this.spawnBuildingIn(d, 'furnace', fac, landPt.x, landPt.y);
-        // Gently raise 1-2 ghosts (never flooding the whole map!)
-        this.spawnCitizenIn(d, this.terrain, 'ghost', fac, landPt.x + 4, landPt.y);
-        if (d.buildings.some((b) => b.type === 'tomb')) {
-          this.spawnCitizenIn(d, this.terrain, 'ghost', fac, landPt.x - 4, landPt.y);
-        }
+        const grave = d.buildings.find((b) => b.type === 'tomb' && b.faction === fac && b.active && Math.hypot(b.x - wx, b.y - wy) < 25)!;
+        grave.active = false;
+        d.acts.special.push({ kind: 'ghost', faction: fac, point: { x: grave.x, y: grave.y }, readyAt: d.timeSec + 11 });
         this.spawnBurstIn(d, landPt.x, landPt.y, '#67e8f9', 16, 'smoke');
         this.addEntropyIn(d, 30, landPt.x, landPt.y);
         this.addSpeechBubbleIn(d, landPt.x, landPt.y - 10, pickContextLine('necropolis'));
@@ -2630,15 +2692,9 @@ export class GameEngine implements SimHost {
       case 'cyber_patch': {
         this.sfx.playEraUp();
         this.spawnBuildingIn(d, 'cyber_spire', fac, landPt.x, landPt.y);
-        this.advanceFactionTech(d, fac, 85, 3);
-        let converted = 0;
-        for (const c of d.citizens) {
-          if (converted < 2 && c.faction === fac && c.mutation !== 'cyborg' && Math.hypot(c.x - landPt.x, c.y - landPt.y) < 34) {
-            this.mutateCitizenIn(d, c, 'cyborg');
-            converted += 1;
-          }
+        if (!d.acts.special.some((job) => job.kind === 'cyborg' && job.faction === fac)) {
+          d.acts.special.push({ kind: 'cyborg', faction: fac, point: landPt, readyAt: d.timeSec + 17 });
         }
-        if (converted === 0) this.spawnCitizenIn(d, this.terrain, 'cyborg', fac, landPt.x + 4, landPt.y);
         this.spawnBurstIn(d, landPt.x, landPt.y, '#38bdf8', 18, 'spark');
         this.addEntropyIn(d, 48, landPt.x, landPt.y);
         this.unlockAchievement('wonder_builder');
@@ -2750,9 +2806,13 @@ export class GameEngine implements SimHost {
     d.factionTechXp[fac] = (d.factionTechXp[fac] || 0) + xp;
     const cur = d.factionTech[fac];
     let next: TechStage = cur;
-    if (d.factionTechXp[fac] >= 300) next = 3;
-    else if (d.factionTechXp[fac] >= 160) next = 2;
-    else if (d.factionTechXp[fac] >= 65) next = 1;
+    const xpNow = d.factionTechXp[fac];
+    const leading = fac === (d.acts.leader ?? this.terrain.activeFactions[0]);
+    if (xpNow >= 420 && d.acts.route && fac === d.acts.leader && d.acts.step >= 3) next = 4;
+    else if (xpNow >= 220 && d.acts.route && fac === d.acts.leader) next = 3;
+    else if (leading ? xpNow >= 128 && d.timeSec >= 48 : xpNow >= 255 && d.timeSec >= 110) next = 2;
+    else if (leading ? xpNow >= 45 && d.timeSec >= 22 : xpNow >= 82 && d.timeSec >= 46) next = 1;
+    next = Math.max(cur, next) as TechStage;
     if (forceMinStage !== undefined && forceMinStage > next) next = forceMinStage;
 
     if (next > cur) {
@@ -2764,6 +2824,10 @@ export class GameEngine implements SimHost {
       if (next >= 1) this.unlockAchievement('forge_age');
       if (next >= 2) this.unlockAchievement('steam_awakening');
       if (next >= 3) this.unlockAchievement('mech_horizon');
+      if (next === 4) {
+        this.addSpeechBubbleIn(d, pt.x, pt.y - 38, '雷达发现异常回波，天空之外有人！');
+        pushChronicleEntry(d, '观天雷达首次检测到神迹的来源，进入星际奇点。', 'good');
+      }
     }
   }
 
@@ -2772,7 +2836,7 @@ export class GameEngine implements SimHost {
     setRelation(d, a, b, 'allied');
     this.state.stats.alliancesFormed += 1;
     this.unlockAchievement('first_alliance');
-    if (d.activeWar && ((d.activeWar.attacker === a && d.activeWar.defender === b) || (d.activeWar.attacker === b && d.activeWar.defender === a))) {
+    if (d.activeWar && !d.activeWar.scene && ((d.activeWar.attacker === a && d.activeWar.defender === b) || (d.activeWar.attacker === b && d.activeWar.defender === a))) {
       d.activeWar = null;
     }
     const alliance = `${getFactionName(d.mapId, a)}与${getFactionName(d.mapId, b)}立下盟约`;
@@ -2830,18 +2894,14 @@ export class GameEngine implements SimHost {
   }
 
   startWarIn(d: DishSlotState, a: FactionId, b: FactionId, reason: string): void {
-    if (a === b || !d.factionAlive[a] || !d.factionAlive[b]) return;
+    if (a === b || !d.factionAlive[a] || !d.factionAlive[b] || d.activeWar) return;
     setRelation(d, a, b, 'war');
     d.activeWar = { attacker: a, defender: b, reason, timer: 0, killsA: 0, killsB: 0 };
+    d.activeWar.scene = createWar(d, this.terrain, d.activeWar);
     this.state.stats.warsFought += 1;
     this.unlockAchievement('blood_on_field');
-    // Mobilize soldiers on both sides
-    for (const c of d.citizens) {
-      if ((c.faction === a || c.faction === b) && Math.random() < 0.45) {
-        c.role = 'soldier';
-        c.carry = d.factionTech[c.faction] >= 2 ? 'rifle' : 'spear';
-      }
-    }
+    const flags = d.activeWar.scene.muster;
+    this.addSpeechBubbleIn(d, flags.x, flags.y, '举旗！集结！', true);
     pushChronicleEntry(d, `⚔ 战火燃起：${getFactionName(d.mapId, a)}因【${reason}】向${getFactionName(d.mapId, b)}宣战！`, 'danger');
   }
 
@@ -2957,13 +3017,6 @@ export class GameEngine implements SimHost {
       if (site && !this.terrain.isWalkable(site.x, site.y, false)) this.placeLegacySite();
     }
 
-    // Lightweight background tick for sibling worlds
-    for (const d of this.state.dishes) {
-      if (d === activeD) continue;
-      d.timeSec += simDt * 0.5;
-      d.year = Math.max(1, Math.floor(d.timeSec / 20) + 1);
-      d.entropy += simDt * (0.8 + d.citizens.length * 0.14);
-    }
     this.syncActiveDishToState();
   }
 
@@ -3098,8 +3151,9 @@ export class GameEngine implements SimHost {
   }
 
   finishRun(ending: EndingType): void {
-    if (this.state.ending) return;
     const d = this.activeDish();
+    const a = d.acts;
+    if (this.state.ending || a.endless || a.played < 180 || !a.route || a.step < 3 || a.outcome !== ending || a.project?.progress !== 1) return;
     const earnedPts = calculateRunLabPoints(d, ending);
     this.state.labPoints += earnedPts;
     this.state.lastRunLabPointsEarned = earnedPts;
@@ -3114,6 +3168,7 @@ export class GameEngine implements SimHost {
     if (this.state.endingsSeen.length >= 6) this.unlockAchievement('six_epics');
     this.sfx.playEraUp();
     this.saveMeta();
+    this.saveRun();
   }
 
   // ---- Entities, Achievements & FX Primitives ----
@@ -3183,6 +3238,8 @@ export class GameEngine implements SimHost {
       workDone: 0,
       stepPhase: Math.random() * 6,
       heldByGod: false,
+      homeId: d.buildings.filter((b) => b.type === 'hut' && b.faction === faction)
+        .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]?.id,
     };
     d.citizens.push(c);
     d.factionAlive[faction] = true;
@@ -3223,13 +3280,6 @@ export class GameEngine implements SimHost {
       );
     }
 
-    // Slowed Ghost conversion: ONLY if Soul Altar or Soul Rites decree is active (30% chance)!
-    const hasAltar = d.buildings.some((b) => b.type === 'furnace');
-    if ((this.hasLaw('route_soul_rites') || hasAltar) && c.mutation !== 'ghost' && cause === 'war' && Math.random() < 0.3) {
-      this.mutateCitizenIn(d, c, 'ghost');
-      return;
-    }
-
     d.citizens.splice(idx, 1);
     const col = cause === 'plague' ? '#a3e635' : cause === 'fire' ? '#f97316' : cause === 'war' ? '#fb7185' : '#94a3b8';
     this.spawnBurstIn(d, c.x, c.y, col, 6, 'smoke');
@@ -3243,8 +3293,50 @@ export class GameEngine implements SimHost {
       if (oldHutIdx >= 0) d.buildings.splice(oldHutIdx, 1);
       else return null;
     }
+    let bx = x;
+    let by = y;
+    if (this.terrain && this.terrain.mapId === d.mapId) {
+      const halfW = type === 'farm' ? 10 : 7;
+      const halfH = 6;
+      const fitsLand = (px: number, py: number): boolean =>
+        this.terrain.heightAt(px, py) >= 0.44 &&
+        this.terrain.heightAt(px - halfW, py) >= 0.425 &&
+        this.terrain.heightAt(px + halfW, py) >= 0.425 &&
+        this.terrain.heightAt(px, py - halfH) >= 0.425 &&
+        this.terrain.heightAt(px, py + halfH) >= 0.425;
+      if (!fitsLand(bx, by)) {
+        const center = this.terrain.factionCenters[faction];
+        let placed = false;
+        for (let step = 1; step <= 6; step++) {
+          const tx = bx + (center.x - bx) * (step / 6);
+          const ty = by + (center.y - by) * (step / 6);
+          if (fitsLand(tx, ty)) {
+            bx = tx;
+            by = ty;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          const alts = [
+            [center.x - 9, center.y + 8],
+            [center.x + 9, center.y + 8],
+            [center.x - 9, center.y - 8],
+            [center.x + 9, center.y - 8],
+            [center.x, center.y + 6],
+          ];
+          for (const [ax, ay] of alts) {
+            if (fitsLand(ax, ay)) {
+              bx = ax;
+              by = ay;
+              break;
+            }
+          }
+        }
+      }
+    }
     const maxHp = type === 'watchtower' || type === 'monolith' ? 180 : type === 'farm' ? 85 : 110;
-    const b: Building = { id: this.nextId('bld'), type, faction, x, y, level: 1, hp: maxHp, maxHp, progress: 1, active: true };
+    const b: Building = { id: this.nextId('bld'), type, faction, x: bx, y: by, level: 1, hp: maxHp, maxHp, progress: 1, active: true };
     d.buildings.push(b);
     this.state.stats.buildingsBuilt += 1;
     return b;

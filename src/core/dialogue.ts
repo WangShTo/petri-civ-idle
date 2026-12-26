@@ -30,6 +30,7 @@ export const STATE_LINES: Partial<Record<CitizenState, string[]>> = {
 };
 
 export const TECH_LINES: Record<TechStage, string[]> = {
+  4: ['雷达有回波，天空背后还有人。', '轨道电梯下一班即将出发。'],
   0: ['🪨磨石', '🪵筑栅'],
   1: ['⚔铁剑', '⚒铁犁'],
   2: ['⚙蒸汽!', '🚂轰鸣'],
@@ -132,6 +133,7 @@ export function pickContextLine(
 }
 
 export const ENDINGS: Record<EndingType, EndingConfig> = {
+  nuclear_winter: { id: 'nuclear_winter', title: '结局：核冬废土', tag: '黑金都市', desc: '反应炉过载，黑尘切断电网。幸存者离开摩天城，在暗下来的道路上寻找新的家园。', hint: '在反应炉危机中选择继续增载。', color: '#fb923c' },
   eternal_empire: {
     id: 'eternal_empire',
     title: '结局：永耀大一统帝国',

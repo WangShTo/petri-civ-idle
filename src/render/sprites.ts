@@ -537,6 +537,7 @@ export const EXTRA_SPRITES = {
 };
 
 export const DROPPER_SPRITES: Record<DropperId, PixelSprite> = {
+  black_obelisk: { rows: ['..xx..','.xyyx.','.xyyx.','.xyyx.','.xyyx.','xyyyyx','xxxxxx'], palette: { x: '#291c42', y: '#c084fc' } },
   seed_life: {
     rows: ['...gg...', '..gGGg..', '..gGGg..', '...ss...', '..ssss..', '..tttt..', '..b..b..'],
     palette: { g: '#15803d', G: '#86efac', s: '#fde68a', t: '#4ade80', b: '#78350f' },

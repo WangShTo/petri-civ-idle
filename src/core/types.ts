@@ -1,3 +1,5 @@
+import type { Acts, WarScene } from './acts';
+
 export type DropperId =
   | 'seed_life'
   | 'rain_grain'
@@ -16,7 +18,8 @@ export type DropperId =
   | 'mutagen'
   | 'necropolis'
   | 'cyber_patch'
-  | 'monolith';
+  | 'monolith'
+  | 'black_obelisk';
 
 export type MutationType =
   | 'primitive'
@@ -28,7 +31,7 @@ export type MutationType =
   | 'cyborg'
   | 'zealot';
 
-export type TechStage = 0 | 1 | 2 | 3; // 0:石器农耕 1:铁器城邦 2:蒸汽黑金 3:机械星海
+export type TechStage = 0 | 1 | 2 | 3 | 4;
 
 export type BiomeId = 'plain' | 'forest' | 'mountain' | 'desert' | 'tundra';
 
@@ -174,7 +177,7 @@ export type AchievementId =
 
 export type AchievementBranch = 'evolve' | 'rivalry' | 'mutate' | 'rebel';
 
-export type EraIndex = 0 | 1 | 2 | 3;
+export type EraIndex = TechStage;
 
 export type EndingType =
   | 'eternal_empire'
@@ -190,7 +193,8 @@ export type EndingType =
   | 'cataclysm_deluge'
   | 'extinction'
   | 'master'
-  | 'caged';
+  | 'caged'
+  | 'nuclear_winter';
 
 export interface EndingConfig {
   id: EndingType;
@@ -306,7 +310,7 @@ export interface FactionInfo {
 }
 
 export interface TerrainMod {
-  kind: 'fissure' | 'submerge' | 'uplift' | 'mycelium' | 'scorch';
+  kind: 'fissure' | 'submerge' | 'uplift' | 'mycelium' | 'scorch' | 'reclaim';
   x: number;
   y: number;
   x2?: number;
@@ -391,6 +395,10 @@ export interface Citizen {
   legendTitle?: string;
   stepPhase: number;
   heldByGod: boolean;
+  homeId?: string;
+  illness?: { house: string; mode: 'homebound' | 'indoors' };
+  avoidHouseUntil?: number;
+  sceneAction?: 'rally' | 'supply' | 'march' | 'battle' | 'wounded' | 'retreat' | 'mourn' | 'repair' | 'worship' | 'evacuate' | 'deliver' | 'avoid';
 }
 
 export interface Building {
@@ -418,6 +426,7 @@ export interface FireSpot {
 }
 
 export interface ActiveWar {
+  scene?: WarScene;
   attacker: FactionId;
   defender: FactionId;
   reason: string;
@@ -806,6 +815,7 @@ export interface RebellionState {
 }
 
 export interface DishSlotState {
+  acts: Acts;
   slotIndex: number;
   mapId: MapId;
   season: SeasonType;
@@ -989,7 +999,7 @@ export interface GameState {
   speedMultiplier: SpeedMultiplier;
   speed2xLocked: boolean;
   tiltedDropperId: DropperId | null;
-  dockPage: 0 | 1 | 2;
+  dockPage: 0 | 1 | 2 | 3;
   achBranchTab: AchievementBranch;
   upgradeModalTab: 'run' | 'meta';
   confirmResetMeta: boolean;

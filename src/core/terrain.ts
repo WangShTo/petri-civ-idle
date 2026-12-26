@@ -100,12 +100,14 @@ export class DishTerrain {
   readonly shorePoints: WorldPoint[] = [];
   readonly trees: TreeSpot[] = [];
 
+  readonly canvasNight: HTMLCanvasElement;
   readonly canvasNormal: HTMLCanvasElement;
   readonly canvasSmog: HTMLCanvasElement;
   readonly canvasRebel: HTMLCanvasElement;
   readonly canvasIce: HTMLCanvasElement;
 
   constructor(initialMap: MapId = 'pangea_tribes') {
+    this.canvasNight = this.makeOffscreen();
     this.canvasNormal = this.makeOffscreen();
     this.canvasSmog = this.makeOffscreen();
     this.canvasRebel = this.makeOffscreen();
@@ -132,7 +134,8 @@ export class DishTerrain {
         vnoise(nx * 0.32 + 4.9, ny * 0.32 + 7.1) * 0.14;
       const dome = Math.exp(-(dist * dist * 1.38)) * 0.82;
       const ridge = Math.exp(-((dx - 0.36) ** 2 * 10 + (dy - 0.24) ** 2 * 8)) * 0.22;
-      return Math.max(0, (n * 0.35 + dome + ridge) * edgeFalloff);
+      const basin = Math.exp(-dist * dist * 14) * 0.32;
+      return Math.max(0, (n * 0.35 + dome + ridge - basin) * edgeFalloff);
     }
 
     if (mapId === 'four_archipelago') {
@@ -144,7 +147,8 @@ export class DishTerrain {
       const sw = Math.exp(-((dx + 0.44) ** 2 * 8.4 + (dy - 0.42) ** 2 * 8.4)) * 0.84;
       const se = Math.exp(-((dx - 0.44) ** 2 * 8.4 + (dy - 0.42) ** 2 * 8.4)) * 0.84;
       const crossChannel = (Math.exp(-(dx * dx * 30)) + Math.exp(-(dy * dy * 30))) * 0.42;
-      return Math.max(0, (n * 0.32 + nw + ne + sw + se - crossChannel) * edgeFalloff);
+      const bars = Math.exp(-((dx + 0.06) ** 2 * 51 + (dy + 0.03) ** 2 * 55)) * 0.36;
+      return Math.max(0, (n * 0.32 + nw + ne + sw + se - crossChannel + bars) * edgeFalloff);
     }
 
     if (mapId === 'ring_atoll') {
@@ -181,7 +185,7 @@ export class DishTerrain {
       return Math.max(0, (n * 0.3 + floes) * edgeFalloff);
     }
 
-    // fungal_network
+    // Four forest stands connected by exposed roots.
     const n =
       vnoise(nx * 0.09 + 3.4, ny * 0.09 + 15.6) * 0.58 +
       vnoise(nx * 0.2 + 7.7, ny * 0.2 + 2.8) * 0.42;
@@ -191,7 +195,8 @@ export class DishTerrain {
     const root1 = Math.exp(-Math.pow((dx * 0.78 + (dy + 0.05) * 0.62) * 8.5, 2)) * (dist < 0.6 ? 0.44 : 0);
     const root2 = Math.exp(-Math.pow((dx * 0.78 - (dy + 0.05) * 0.62) * 8.5, 2)) * (dist < 0.6 ? 0.44 : 0);
     const root3 = Math.exp(-Math.pow((dy - 0.37) * 10.5, 2)) * (Math.abs(dx) < 0.46 ? 0.44 : 0);
-    return Math.max(0, (n * 0.3 + topLobe + blLobe + brLobe + Math.max(root1, root2, root3)) * edgeFalloff);
+    const northernIsle = Math.exp(-((dx - 0.42) ** 2 * 16 + (dy + 0.44) ** 2 * 18)) * 0.54;
+    return Math.max(0, (n * 0.3 + topLobe + blLobe + brLobe + northernIsle + Math.max(root1, root2, root3)) * edgeFalloff);
   }
 
   factionAt(wx: number, wy: number): FactionId {
@@ -225,10 +230,17 @@ export class DishTerrain {
   }
 
   private sampleBiome(x: number, y: number, h: number): BiomeId {
-    const fac = this.factionAt(x, y);
-    const base = this.factionBiomes[fac] ?? 'plain';
     const nx = x * (128 / WORLD_SIZE);
     const ny = y * (128 / WORLD_SIZE);
+    const seamWobble =
+      (vnoise(x * 0.045 + 5.1, y * 0.045 + 13.7) - 0.5) * 32 +
+      (vnoise(x * 0.16 + 2.3, y * 0.16 + 9.4) - 0.5) * 16 +
+      (((x * 7 + y * 13) & 7) - 3.5) * 2.2;
+    const seamY =
+      (vnoise(x * 0.06 + 11.4, y * 0.06 + 4.2) - 0.5) * 22 +
+      (((x * 11 + y * 5) & 7) - 3.5) * 1.6;
+    const fac = this.factionAt(x + seamWobble, y + seamY);
+    const base = this.factionBiomes[fac] ?? 'plain';
     const n1 = vnoise(nx * 0.095 + 17.3, ny * 0.095 + 9.1);
     const n2 = vnoise(nx * 0.14 + 3.7, ny * 0.14 + 21.4);
 
@@ -441,6 +453,17 @@ export class DishTerrain {
               if (prevWater && this.heightMap[idx] >= 0.415) changed += 1;
             }
           }
+        } else if (mod.kind === 'reclaim') {
+          const toX = mod.x2 ?? mod.x;
+          const toY = mod.y2 ?? mod.y;
+          const radial = toX === mod.x && toY === mod.y;
+          const coast = radial ? Math.hypot(x - mod.x, y - mod.y) : distToSegment(x, y, mod.x, mod.y, toX, toY);
+          if (coast < r) {
+            const height = 0.56 - (coast / r) * 0.125;
+            this.heightMap[idx] = Math.max(h, height);
+            this.fissureMap[idx] = 0;
+            if (h < 0.415) changed++;
+          }
         } else if (mod.kind === 'mycelium') {
           const d = Math.hypot(x - mod.x, y - mod.y);
           if (d < r && h >= 0.415) {
@@ -466,15 +489,18 @@ export class DishTerrain {
     this.shorePoints.length = 0;
 
     const cNorm = this.canvasNormal.getContext('2d');
+    const cNight = this.canvasNight.getContext('2d');
     const cSmog = this.canvasSmog.getContext('2d');
     const cReb = this.canvasRebel.getContext('2d');
     const cIce = this.canvasIce.getContext('2d');
-    if (!cNorm || !cSmog || !cReb || !cIce) return;
+    if (!cNorm || !cNight || !cSmog || !cReb || !cIce) return;
 
     const imgNorm = cNorm.createImageData(WORLD_SIZE, WORLD_SIZE);
     const imgSmog = cSmog.createImageData(WORLD_SIZE, WORLD_SIZE);
     const imgReb = cReb.createImageData(WORLD_SIZE, WORLD_SIZE);
     const imgIce = cIce.createImageData(WORLD_SIZE, WORLD_SIZE);
+    const imgNight = cNight.createImageData(WORLD_SIZE, WORLD_SIZE);
+    const dNight = imgNight.data;
     const dN = imgNorm.data;
     const dS = imgSmog.data;
     const dR = imgReb.data;
@@ -513,6 +539,10 @@ export class DishTerrain {
         dN[p + 1] = ng;
         dN[p + 2] = nb;
         dN[p + 3] = coverage;
+        dNight[p] = nr * 0.19 + 9;
+        dNight[p + 1] = ng * 0.22 + 12;
+        dNight[p + 2] = nb * 0.34 + 21;
+        dNight[p + 3] = coverage;
 
         // Smog palette
         let sr = nr;
@@ -576,6 +606,7 @@ export class DishTerrain {
     }
 
     cNorm.putImageData(imgNorm, 0, 0);
+    cNight.putImageData(imgNight, 0, 0);
     cSmog.putImageData(imgSmog, 0, 0);
     cReb.putImageData(imgReb, 0, 0);
     cIce.putImageData(imgIce, 0, 0);
@@ -607,7 +638,7 @@ export class DishTerrain {
           { from: this.factionDocks.alpha, to: this.factionCenters.gamma },
           { from: this.factionDocks.beta, to: this.factionCenters.gamma },
         );
-      } else if (this.mapId !== 'pangea_tribes' && this.mapId !== 'fungal_network') {
+      } else if (this.mapId === 'volcanic_rift') {
         this.bridges.push({ from: this.factionDocks.alpha, to: this.factionDocks.beta });
       }
     }

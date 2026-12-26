@@ -1,8 +1,9 @@
+import { actCitizen, farmMultiplier, portClosed, tickActs } from './acts';
+import { createEraGoals } from './ecosystem';
 import { BIOMES, getFactionBiomeStats } from './biomes';
 import { ERAS, MAP_BY_ID, TECH_STAGE_NAMES } from './config';
 import { pickCitizenLine } from './dialogue';
 import {
-  countAlliances,
   evaluateEraGoals,
   getAlliesOf,
   getFactionCapacity,
@@ -16,7 +17,6 @@ import {
   rollLegendIdentity,
   setRelation,
 } from './ecosystem';
-import { DISH_EVENTS, resolveEventView } from './events';
 import { DishTerrain, WORLD_HALF, WORLD_RADIUS } from './terrain';
 import type {
   AchievementId,
@@ -97,6 +97,7 @@ export interface SimHost {
   triggerTsunamiIn(d: DishSlotState, ter: DishTerrain, originX?: number, originY?: number): void;
   advanceFactionTech(d: DishSlotState, fac: FactionId, xp: number, forceMinStage?: TechStage): void;
   formAllianceIn(d: DishSlotState, ter: DishTerrain, a: FactionId, b: FactionId): boolean;
+  fuseAlliesIn(d: DishSlotState, ter: DishTerrain, a: FactionId, b: FactionId): boolean;
   startWarIn(d: DishSlotState, a: FactionId, b: FactionId, reason: string): void;
   sparkRebellionUprising(d: DishSlotState, ter: DishTerrain, imperialFac: FactionId): void;
   recordDisasterSurvived(d: DishSlotState): void;
@@ -133,9 +134,9 @@ export function spawnFireSpot(host: SimHost, d: DishSlotState, ter: DishTerrain,
 
 export function launchCrossFactionBoat(host: SimHost, d: DishSlotState, ter: DishTerrain, isTrade: boolean): void {
   if (d.boats.length >= 6) return;
-  const living = ter.activeFactions.filter((f) => d.factionAlive[f]);
-  if (living.length < 2) return;
-  const from = living[Math.floor(Math.random() * living.length)];
+  const living = ter.activeFactions.filter((f) => d.factionAlive[f] && !portClosed(d, f));
+  if (living.length < 2 || (d.mapId === 'volcanic_rift' && !d.bridgeBuilt && d.acts.route !== 'sea')) return;
+  const from = d.acts.route === 'sea' && d.acts.leader && living.includes(d.acts.leader) ? d.acts.leader : living[Math.floor(Math.random() * living.length)];
   const to = living.find((f) => f !== from) ?? living[0];
   const start = ter.factionDocks[from];
   const target = ter.factionDocks[to];
@@ -210,43 +211,6 @@ export function tickDishSimulation(
     host.spawnBurstIn(d, pt.x, pt.y - 6, cols[Math.floor(Math.random() * cols.length)], 9, 'firework');
   }
 
-  // Pending event banner real-time countdown (never speed-spammed!)
-  if (d.pendingEventBanner && isFocused) {
-    d.pendingEventBanner.timeLeft -= realDt;
-    if (d.pendingEventBanner.timeLeft <= 0) {
-      const b = d.pendingEventBanner;
-      d.pendingEventBanner = null;
-      const cfg = DISH_EVENTS[b.eventId];
-      const defChoice = cfg.defaultChoiceId ?? cfg.choices[cfg.choices.length - 1].id;
-      d.activeEventPrimaryFaction = b.primaryFaction;
-      d.activeEventSecondaryFaction = b.secondaryFaction;
-      host.resolveEventInSlot(d, ter, b.eventId, defChoice);
-    }
-  }
-
-  // Queued story chain follow-ups
-  for (let i = d.queuedEvents.length - 1; i >= 0; i--) {
-    d.queuedEvents[i].delaySec -= realDt;
-    if (d.queuedEvents[i].delaySec <= 0 && isFocused && !d.activeEvent && !d.pendingEventBanner && host.state.tutorialStep === 0) {
-      const q = d.queuedEvents.splice(i, 1)[0];
-      const living = ter.activeFactions.filter((f) => d.factionAlive[f]);
-      const p1 = q.primaryFaction ?? living[0] ?? 'alpha';
-      const p2 = q.secondaryFaction ?? living.find((f) => f !== p1) ?? 'beta';
-      const view = resolveEventView(q.eventId, d.mapId, p1, p2, d.factionBiomes);
-      d.pendingEventBanner = {
-        eventId: q.eventId,
-        title: view.title,
-        summary: q.reason,
-        primaryFaction: p1,
-        secondaryFaction: p2,
-        timeLeft: 32,
-        maxTime: 32,
-        urgent: false,
-      };
-      d.lastRealEventSec = 0;
-    }
-  }
-
   // Season rotation (every ~38 sim sec)
   d.seasonTimer += simDt;
   if (d.seasonTimer >= 38) {
@@ -270,7 +234,7 @@ export function tickDishSimulation(
   const mapCfg = MAP_BY_ID[d.mapId];
   const seasonTempOffset =
     d.season === 'summer' ? 11 : d.season === 'winter' ? -15 : d.season === 'anomaly' ? (Math.sin(d.timeSec * 0.4) > 0 ? 12 : -10) : 0;
-  const refineries = d.buildings.filter((b) => b.type === 'refinery').length;
+  const refineries = d.buildings.filter((b) => b.type === 'refinery' && b.active).length;
   const farms = d.buildings.filter((b) => b.type === 'farm').length;
   const targetTemp = mapCfg.baseTemp + seasonTempOffset + refineries * 2.0 + d.fires.length * 2.4 - (d.chillTimer > 0 ? 13 : 0);
   d.temperature += (targetTemp - d.temperature) * Math.min(1, simDt * 0.14);
@@ -404,15 +368,9 @@ export function tickDishSimulation(
     });
   }
 
-  // Non-intrusive real-time throttled event dispatcher (min 38-50s real time, paused during tutorial)
-  d.lastRealEventSec += realDt;
-  if (isFocused && host.state.tutorialStep === 0 && !d.activeEvent && !d.pendingEventBanner && d.lastRealEventSec >= 40) {
-    dispatchNextEventBanner(host, d, ter);
-  }
-
-  // Era goals, law milestones, era progression & multi-ending check!
   if (isFocused) {
-    tickProgressionAndEndings(host, d, ter, simDt);
+    tickActs(host, d, ter, simDt, realDt);
+    tickActProgression(host, d, ter);
   }
 
   // Update 2-line live status string
@@ -542,12 +500,12 @@ function updateBoats(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt: n
   d.boatSpawnTick += simDt;
   if (d.boatSpawnTick >= boatInterval && ter.activeFactions.filter((f) => d.factionAlive[f]).length >= 2) {
     d.boatSpawnTick = 0;
-    const isWar = Boolean(d.activeWar);
-    launchCrossFactionBoat(host, d, ter, !isWar);
+    if (!d.activeWar || d.acts.route === 'sea') launchCrossFactionBoat(host, d, ter, true);
   }
 
   for (let i = d.boats.length - 1; i >= 0; i--) {
     const b = d.boats[i];
+    if (portClosed(d, b.from) || portClosed(d, b.to)) continue;
     b.progress += simDt * b.speed;
     const fromPt = ter.factionDocks[b.from];
     const toPt = ter.factionDocks[b.to];
@@ -658,10 +616,10 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
       } else {
         const dmgScale = Math.max(0.25, 1 - immunityLv * 0.18);
         c.infected += simDt * 5.2 * dmgScale;
-        c.hp -= simDt * 3.1 * dmgScale;
+        c.hp -= simDt * (c.illness?.mode === 'indoors' ? 1.8 : 2.7) * dmgScale;
 
         // Spread to nearby non-immune mortals
-        if (Math.random() < simDt * 0.55 * plagueDamp) {
+        if (c.illness?.mode !== 'indoors' && Math.random() < simDt * 0.55 * plagueDamp) {
           for (const other of d.citizens) {
             if (other !== c && other.infected === 0 && !other.immune && Math.hypot(other.x - c.x, other.y - c.y) < 12) {
               other.infected = 10;
@@ -707,8 +665,16 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
       }
     }
 
+    if (actCitizen(host, d, ter, c, simDt)) continue;
+    if (farmMultiplier(d, c.faction) === 0 && (c.state === 'forage' || c.role === 'farmer')) {
+      c.state = 'idle';
+      c.targetX = c.x;
+      c.targetY = c.y;
+      continue;
+    }
+
     // 6. Combat engagement (Wars, Rebels, or Spore Crusade!)
-    const enemy = findHostileTarget(d, c, aliveFactions);
+    const enemy = d.activeWar?.scene ? null : findHostileTarget(d, c, aliveFactions);
     if (enemy) {
       const dist = Math.hypot(enemy.x - c.x, enemy.y - c.y);
       const isRanged =
@@ -811,7 +777,7 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
       // Complete harvest trip -> add food + workDone!
       const seasonMult = d.season === 'winter' ? 0.35 : d.season === 'spring' ? 1.35 : d.season === 'autumn' ? 1.2 : 1;
       const metaMult = 1 + (host.state.metaUpgrades.meta_granary || 0) * 0.15;
-      const foodGain = 1.9 * seasonMult * metaMult * bioStats.foodMult;
+      const foodGain = farmMultiplier(d, c.faction) * 1.9 * seasonMult * metaMult * bioStats.foodMult;
       d.factionFood[c.faction] = Math.min(180, d.factionFood[c.faction] + foodGain);
       c.workDone += 1;
       d.factionTechXp[c.faction] += 1.2 * bioStats.techMult;
@@ -930,7 +896,7 @@ function pickNextCitizenGoal(
   }
 
   // 4. Active War: soldiers & squad leaders march with war banners toward enemy territory!
-  if (d.activeWar && (c.faction === d.activeWar.attacker || c.faction === d.activeWar.defender || getAlliesOf(d, d.activeWar.defender, ter.activeFactions).includes(c.faction))) {
+  if (d.activeWar && !d.activeWar.scene && (c.faction === d.activeWar.attacker || c.faction === d.activeWar.defender || getAlliesOf(d, d.activeWar.defender, ter.activeFactions).includes(c.faction))) {
     const isSoldier = c.role === 'soldier' || c.mutation === 'zealot' || c.mutation === 'cyborg' || Boolean(c.legendName);
     if (isSoldier || Math.random() < 0.38) {
       const targetFac =
@@ -1089,12 +1055,12 @@ function tickEconomyAndSociety(host: SimHost, d: DishSlotState, ter: DishTerrain
 
     // 2. Farm food output (biome-boosted!)
     const bioStats = getFactionBiomeStats(d, fac);
-    const facFarms = d.buildings.filter((b) => b.faction === fac && b.type === 'farm').length;
+    const facFarms = d.buildings.filter((b) => b.faction === fac && b.type === 'farm' && !d.acts.scars.some((s) => s.building === b.id)).length;
     const seasonFoodMult =
       d.season === 'winter' ? 0.22 : d.season === 'summer' && d.temperature >= 40 ? 0.55 : d.season === 'spring' ? 1.35 : 1.0;
     const floodMult = d.floodTimer > 0 ? 0.25 : 1;
     const lawFoodMult = (host.hasLaw('crisis_open_granaries') ? 1.35 : 1) * (host.hasLaw('route_aurora_festival') && d.weather === 'aurora' ? 1.5 : 1);
-    const farmYield = facFarms * 0.72 * seasonFoodMult * floodMult * lawFoodMult * bioStats.foodMult * (1 + granaryLv * 0.15);
+    const farmYield = farmMultiplier(d, fac) * facFarms * 0.72 * seasonFoodMult * floodMult * lawFoodMult * bioStats.foodMult * (1 + granaryLv * 0.15);
     const capFood = 115 + granaryLv * 22;
     d.factionFood[fac] = Math.min(capFood, d.factionFood[fac] + farmYield);
 
@@ -1202,232 +1168,27 @@ function tickEconomyAndSociety(host: SimHost, d: DishSlotState, ter: DishTerrain
   // Extinction check (6.5s last-chance rescue countdown!)
   if (d.citizens.length === 0) {
     d.extinctionTimer += 1.0;
-    if (d.extinctionTimer >= 6.5 && isFocused) {
-      host.finishRun('extinction');
-    }
   } else {
     d.extinctionTimer = 0;
   }
 }
 
 function tickWarAndDiplomacy(host: SimHost, d: DishSlotState, ter: DishTerrain, isFocused: boolean): void {
+  if (!isFocused || host.state.tutorialStep > 0 || d.activeWar || d.timeSec < 32 || d.acts.decision) return;
   const living = ter.activeFactions.filter((f) => d.factionAlive[f]);
-
-  // 1. Check Unification (1 living faction owns all active territories on a multi-faction map!)
-  if (living.length === 1 && ter.activeFactions.length > 1) {
-    const champ = living[0];
-    if (d.unifiedBy !== champ) {
-      d.unifiedBy = champ;
-      d.unifiedYears = 0;
-      d.rebelFaction = null;
-      d.activeWar = null;
-      d.celebrationTimer = 11;
-      for (const f of ter.activeFactions) d.factionTerritory[f] = champ;
-      host.unlockAchievement('world_unified');
-      pushChronicleEntry(d, `👑 天下一统！【${getFactionName(d.mapId, champ)}】征服四海加冕帝国！`, 'good');
-      if (isFocused && !d.seenEvents.includes('crisis_unification_coronation')) {
-        const view = resolveEventView('crisis_unification_coronation', d.mapId, champ, ter.activeFactions.find((x) => x !== champ));
-        d.pendingEventBanner = {
-          eventId: 'crisis_unification_coronation',
-          title: view.title,
-          summary: '天下一统加冕盛典，决定帝国国策！',
-          primaryFaction: champ,
-          secondaryFaction: ter.activeFactions.find((x) => x !== champ),
-          timeLeft: 32,
-          maxTime: 32,
-          urgent: true,
-        };
-      }
-    } else {
-      d.unifiedYears += 1.2 / 20;
-      // Post-Unification Rebel Uprising when unrest or overcrowding boils over!
-      const rebelThreshold = host.hasLaw('crisis_federal_autonomy') ? 82 : host.hasLaw('crisis_imperial_centralize') ? 54 : 62;
-      if (
-        !d.rebelFaction &&
-        d.unifiedYears >= 0.7 &&
-        (d.unrest >= rebelThreshold || (d.overcrowded && d.famineActive)) &&
-        Math.random() < 0.14
-      ) {
-        host.sparkRebellionUprising(d, ter, champ);
-      }
-    }
-    return;
-  }
-
-  // 2. Auto-Coalition Alliance: if 1 hegemon is way stronger than 2 smaller tribes, the weaker 2 automatically ally!
-  if (living.length >= 3 && Math.random() < 0.08) {
-    const sorted = [...living].sort(
-      (a, b) => d.citizens.filter((c) => c.faction === b).length - d.citizens.filter((c) => c.faction === a).length,
-    );
-    const hegemon = sorted[0];
-    const weak1 = sorted[sorted.length - 1];
-    const weak2 = sorted[sorted.length - 2];
-    const hegPop = d.citizens.filter((c) => c.faction === hegemon).length;
-    const w1Pop = d.citizens.filter((c) => c.faction === weak1).length;
-    if (hegPop >= w1Pop * 1.65 && getRelation(d, weak1, weak2) !== 'allied') {
-      if (host.formAllianceIn(d, ter, weak1, weak2)) {
-        host.unlockAchievement('coalition_war');
-        pushChronicleEntry(
-          d,
-          `🛡 唇亡齿寒：${getFactionName(d.mapId, weak1)}与${getFactionName(d.mapId, weak2)}自发结盟共抗${getFactionName(d.mapId, hegemon)}！`,
-          'good',
-        );
-      }
-    }
-  }
-
-  // 2.5 Alliance Trust -> Trigger 【文明合流 · 优势融合】 between distinct-biome allies!
-  if (living.length >= 2) {
-    for (let i = 0; i < living.length; i++) {
-      for (let j = i + 1; j < living.length; j++) {
-        const a = living[i];
-        const b = living[j];
-        if (getRelation(d, a, b) !== 'allied') continue;
-        if (d.factionFusions[a] || d.factionFusions[b]) continue;
-        const k = relationKey(a, b);
-        d.allianceTrust[k] = Math.min(100, (d.allianceTrust[k] ?? 0) + 4.2);
-        if (
-          d.allianceTrust[k] >= 46 &&
-          isFocused &&
-          host.state.tutorialStep === 0 &&
-          !d.activeEvent &&
-          !d.pendingEventBanner
-        ) {
-          d.allianceTrust[k] = 20;
-          const view = resolveEventView('diplo_alliance_fusion', d.mapId, a, b, d.factionBiomes);
-          d.pendingEventBanner = {
-            eventId: 'diplo_alliance_fusion',
-            title: view.title,
-            summary: '同盟深厚·融合双群系优势',
-            primaryFaction: a,
-            secondaryFaction: b,
-            timeLeft: 34,
-            maxTime: 34,
-            urgent: true,
-          };
-          d.lastRealEventSec = 0;
-        }
-      }
-    }
-  }
-
-  // 3. Active war progression & conclusion
-  if (d.activeWar) {
-    const w = d.activeWar;
-    w.timer += 1.2;
-    const popA = d.citizens.filter((c) => c.faction === w.attacker).length;
-    const popB = d.citizens.filter((c) => c.faction === w.defender).length;
-
-    if (popA === 0 || popB === 0 || w.timer >= 34) {
-      const winner = popA >= popB ? w.attacker : w.defender;
-      const loser = winner === w.attacker ? w.defender : w.attacker;
-      const loserWiped = (loser === w.attacker ? popA : popB) === 0;
-
-      if (loserWiped || Math.abs(w.killsA - w.killsB) >= 2) {
-        // Territory conquest!
-        d.factionTerritory[loser] = winner;
-        for (const b of d.buildings) {
-          if (b.faction === loser && b.type !== 'tomb') b.faction = winner;
-        }
-        // Assimilate remaining defeated civilians or mark conquered
-        if (loserWiped) {
-          d.factionAlive[loser] = false;
-          if (d.rebelFaction === loser) d.rebelFaction = null;
-        }
-        d.celebrationTimer = 8;
-        d.mourningTimer = 10;
-        const winCenter = ter.factionCenters[loser];
-        host.spawnBurstIn(d, winCenter.x, winCenter.y, MAP_BY_ID[d.mapId].factions.find((f) => f.id === winner)?.color ?? '#fde047', 16, 'ring');
-        pushChronicleEntry(
-          d,
-          `🚩 凯旋吞并：${getFactionName(d.mapId, winner)}击败${getFactionName(d.mapId, loser)}插旗占领！幸存者随后围碑哀悼。`,
-          'warn',
-        );
-      } else {
-        d.mourningTimer = 9;
-        pushChronicleEntry(
-          d,
-          `🕯 停火休战：${getFactionName(d.mapId, w.attacker)}与${getFactionName(d.mapId, w.defender)}伤亡惨重，各自收兵围碑哀悼。`,
-          'info',
-        );
-      }
-      setRelation(d, w.attacker, w.defender, 'neutral');
-      d.activeWar = null;
-      host.recordDisasterSurvived(d);
-    }
-  } else if (living.length >= 2 && d.timeSec >= 24) {
-    // Biome aggression-weighted border war! Mountain (0.82) & Desert (0.68) war much more often than Plain (0.25)
-    const a = living[Math.floor(Math.random() * living.length)];
-    const aBio = getFactionBiomeStats(d, a);
-    const warChance = (0.015 + aBio.aggression * 0.045) + (d.schism > 45 ? 0.035 : 0);
-    if (Math.random() < warChance) {
-      const rivals = living.filter((x) => x !== a && getRelation(d, a, x) !== 'allied');
-      if (rivals.length > 0) {
-        const b = rivals[Math.floor(Math.random() * rivals.length)];
-        const reason =
-          aBio.biome === 'mountain'
-            ? '高山铁军南下掠地'
-            : aBio.biome === 'desert'
-              ? '荒漠游骑突袭绿洲'
-              : aBio.biome === 'tundra'
-                ? '极地寒潮破冰出征'
-                : '边境摩擦开战';
-        host.startWarIn(d, a, b, reason);
-      }
-    }
-  }
+  if (living.length < 2) return;
+  const first = !d.acts.completed.includes('first_border_war') && d.timeSec >= 36 && d.mapId === 'volcanic_rift';
+  const hungry = living.find((f) => d.factionFood[f] <= 9);
+  if (!first && (!hungry || Math.random() > 0.05 || d.acts.route)) return;
+  const a = hungry ?? living[1];
+  const b = living.find((f) => f !== a && getRelation(d, a, f) !== 'allied');
+  if (!b) return;
+  d.acts.completed.push('first_border_war');
+  host.startWarIn(d, a, b, '边境断粮 · 抢夺粮仓');
 }
 
 function tickNaturalDisasters(host: SimHost, d: DishSlotState, ter: DishTerrain, isFocused: boolean): void {
   if (host.state.tutorialStep > 0) return;
-
-  // Natural Biome-Driven Cross-Biome Events!
-  const living = ter.activeFactions.filter((f) => d.factionAlive[f]);
-  if (isFocused && d.biomeEventCooldown <= 0 && !d.activeEvent && !d.pendingEventBanner && living.length >= 2 && d.timeSec > 28 && Math.random() < 0.24) {
-    const byBiome = (b: DishSlotState['factionBiomes'][FactionId]): FactionId | undefined =>
-      living.find((f) => d.factionBiomes[f] === b);
-    const forestFac = byBiome('forest');
-    const plainFac = byBiome('plain');
-    const mtnFac = byBiome('mountain');
-    const desertFac = byBiome('desert');
-    const tundraFac = byBiome('tundra');
-
-    let pickedEvent: { id: DishEventId; p1: FactionId; p2: FactionId; summary: string } | null = null;
-    if (forestFac && d.temperature >= 26 && !d.seenEvents.includes('biome_forest_wildfire_spread')) {
-      const target = plainFac ?? living.find((f) => f !== forestFac)!;
-      const pt = ter.pickPointInFaction(forestFac);
-      spawnFireSpot(host, d, ter, pt.x, pt.y);
-      pickedEvent = { id: 'biome_forest_wildfire_spread', p1: forestFac, p2: target, summary: '密林山火向邻邦蔓延' };
-    } else if (mtnFac && (d.season === 'spring' || Math.random() < 0.4) && !d.seenEvents.includes('biome_mountain_meltwater')) {
-      const target = plainFac ?? living.find((f) => f !== mtnFac)!;
-      pickedEvent = { id: 'biome_mountain_meltwater', p1: mtnFac, p2: target, summary: '高山融雪奔涌入下游' };
-    } else if (desertFac && !d.seenEvents.includes('biome_desert_sandstorm_oil')) {
-      const target = living.find((f) => f !== desertFac)!;
-      pickedEvent = { id: 'biome_desert_sandstorm_oil', p1: desertFac, p2: target, summary: '沙暴裸露地下黑金油层' };
-    } else if (tundraFac && (d.season === 'winter' || d.temperature <= 12) && !d.seenEvents.includes('biome_tundra_ice_bridge')) {
-      const target = living.find((f) => f !== tundraFac)!;
-      pickedEvent = { id: 'biome_tundra_ice_bridge', p1: tundraFac, p2: target, summary: '寒潮冻封海峡成坦途' };
-    } else if (plainFac && !d.seenEvents.includes('biome_plain_locust_plague')) {
-      const target = forestFac ?? living.find((f) => f !== plainFac)!;
-      pickedEvent = { id: 'biome_plain_locust_plague', p1: plainFac, p2: target, summary: '平原农田突发蝗群过境' };
-    }
-
-    if (pickedEvent) {
-      const view = resolveEventView(pickedEvent.id, d.mapId, pickedEvent.p1, pickedEvent.p2, d.factionBiomes);
-      d.pendingEventBanner = {
-        eventId: pickedEvent.id,
-        title: view.title,
-        summary: pickedEvent.summary,
-        primaryFaction: pickedEvent.p1,
-        secondaryFaction: pickedEvent.p2,
-        timeLeft: 32,
-        maxTime: 32,
-        urgent: true,
-      };
-      d.biomeEventCooldown = 55;
-      d.lastRealEventSec = 0;
-    }
-  }
 
   // Natural wildfire in hot summer or volcanic map
   if (d.temperature >= 36 && d.fires.length === 0 && Math.random() < (d.mapId === 'volcanic_rift' ? 0.24 : 0.14)) {
@@ -1458,164 +1219,28 @@ function tickNaturalDisasters(host: SimHost, d: DishSlotState, ter: DishTerrain,
   }
 }
 
-function dispatchNextEventBanner(host: SimHost, d: DishSlotState, ter: DishTerrain): void {
-  const living = ter.activeFactions.filter((f) => d.factionAlive[f]);
-  if (living.length === 0) return;
-  const f1 = living[Math.floor(Math.random() * living.length)];
-  const f2 = living.find((x) => x !== f1) ?? ter.activeFactions.find((x) => x !== f1) ?? 'beta';
-
-  // 1. Live crisis event first if urgent
-  const crisis = pickCrisisEventIfUrgent(d, ter);
-  if (crisis && (!d.seenEvents.includes(crisis.eventId) || Math.random() < 0.45)) {
-    const view = resolveEventView(crisis.eventId, d.mapId, crisis.primary, crisis.secondary, d.factionBiomes);
-    d.pendingEventBanner = {
-      eventId: crisis.eventId,
-      title: view.title,
-      summary: crisis.titleHint,
-      primaryFaction: crisis.primary,
-      secondaryFaction: crisis.secondary,
-      timeLeft: 32,
-      maxTime: 32,
-      urgent: true,
-    };
-    d.lastRealEventSec = 0;
-    return;
-  }
-
-  // 2. Civilian Discovery & Evolution events (Gold / Oil / Iron Meteor / Ancient Mech / Diplomacy)
-  const bestTech = getHighestTech(d, ter.activeFactions);
-  const candidates: DishEventId[] = [];
-  if (!d.seenEvents.includes('disc_gold_vein')) candidates.push('disc_gold_vein');
-  if (!d.seenEvents.includes('disc_iron_meteor') && bestTech === 0) candidates.push('disc_iron_meteor');
-  if (!d.seenEvents.includes('disc_black_gold_oil') && (d.era >= 1 || bestTech >= 1)) candidates.push('disc_black_gold_oil');
-  if (!d.seenEvents.includes('disc_ancient_mech') && d.era >= 1) candidates.push('disc_ancient_mech');
-  if (!d.seenEvents.includes('disc_ancient_codex')) candidates.push('disc_ancient_codex');
-  if (!d.seenEvents.includes('disc_sacred_spring')) candidates.push('disc_sacred_spring');
-  if (living.length >= 2) candidates.push('diplo_coalition_call', 'diplo_trade_caravan', 'diplo_border_marriage');
-  candidates.push('diplo_prophet_omen', 'diplo_harvest_feast');
-  if (d.buildings.some((b) => b.type === 'tomb')) candidates.push('diplo_war_memorial');
-  if (bestTech >= 2 && !d.seenEvents.includes('diplo_sky_crack_whisper')) candidates.push('diplo_sky_crack_whisper');
-
-  const unseen = candidates.filter((id) => !d.seenEvents.includes(id));
-  const pool = unseen.length > 0 ? unseen : candidates;
-  const picked = pool[Math.floor(Math.random() * pool.length)];
-  const view = resolveEventView(picked, d.mapId, f1, f2, d.factionBiomes);
-  d.pendingEventBanner = {
-    eventId: picked,
-    title: view.title,
-    summary: view.chainLabel ?? '文明奇遇抉择',
-    primaryFaction: f1,
-    secondaryFaction: f2,
-    timeLeft: 34,
-    maxTime: 34,
-    urgent: false,
-  };
-  d.lastRealEventSec = 0;
-}
-
-function tickProgressionAndEndings(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt: number): void {
-  // Evaluate Era Goals
-  const doneGoals = evaluateEraGoals(d, ter, host.state.stats.combosTriggered + host.state.stats.alliancesFormed);
-  for (const g of doneGoals) {
+function tickActProgression(host: SimHost, d: DishSlotState, ter: DishTerrain): void {
+  const goals = evaluateEraGoals(d, ter, host.state.stats.combosTriggered + host.state.stats.alliancesFormed);
+  for (const g of goals) {
     host.addFaithIn(d, g.rewardFaith, WORLD_HALF, WORLD_HALF, true);
     d.entropy += g.rewardEntropy;
     host.pushInfoToast(`目标达成：${g.label} (+${g.rewardFaith}★)`, 'good');
   }
-
-  // Contextual Law Milestones (at 45% and 95% of each era!)
-  const eraCfg = ERAS[d.era];
-  const progress = d.entropy / eraCfg.entropyGoal;
-  const bit1 = 1 << (d.era * 2);
-  const bit2 = 1 << (d.era * 2 + 1);
-  if (progress >= 0.45 && (d.lawMilestoneMask & bit1) === 0 && host.state.pendingLawChoices.length === 0 && host.state.tutorialStep === 0) {
-    d.lawMilestoneMask |= bit1;
-    host.offerLawChoicesFor(d, ter);
-  } else if (progress >= 0.92 && (d.lawMilestoneMask & bit2) === 0 && host.state.pendingLawChoices.length === 0 && host.state.tutorialStep === 0) {
-    d.lawMilestoneMask |= bit2;
-    host.offerLawChoicesFor(d, ter);
-  }
-
-  // Extreme ecological / cataclysm ending timers
-  if (d.temperature <= -18) {
-    d.extremeTimer.ice += simDt;
-    if (d.extremeTimer.ice >= 18) {
-      host.finishRun('ice_age');
-      return;
-    }
-  } else d.extremeTimer.ice = Math.max(0, d.extremeTimer.ice - simDt);
-
-  if (d.temperature >= 64) {
-    d.extremeTimer.heat += simDt;
-    if (d.extremeTimer.heat >= 18) {
-      host.finishRun('heat_evaporation');
-      return;
-    }
-  } else d.extremeTimer.heat = Math.max(0, d.extremeTimer.heat - simDt);
-
-  const total = Math.max(1, d.citizens.length);
-  const mutants = d.citizens.filter((c) => c.mutation === 'mutant').length;
-  if (d.radiation >= 75 && mutants / total >= 0.45) {
-    d.extremeTimer.spore += simDt;
-    if (d.extremeTimer.spore >= 16) {
-      host.finishRun('spore_bloom');
-      return;
-    }
-  } else d.extremeTimer.spore = Math.max(0, d.extremeTimer.spore - simDt);
-
-  if (ter.landCoverageRatio() <= 0.16 && host.state.stats.tsunamisTriggered + host.state.stats.quakesTriggered >= 3) {
-    d.extremeTimer.deluge += simDt;
-    if (d.extremeTimer.deluge >= 8) {
-      host.finishRun('cataclysm_deluge');
-      return;
-    }
-  }
-
-  // Post-unification rebel collapse ending
-  if (d.unifiedBy && d.rebelFaction && !d.factionAlive[d.unifiedBy]) {
-    host.finishRun('rebel_shatter');
-    return;
-  }
-
-  // Era transition (NO MORE FORCED REBELLION! Peaceful/Empire/Tech routes reach their own grand climaxes!)
-  if (d.era < 3 && d.entropy >= eraCfg.entropyGoal) {
-    d.era = (d.era + 1) as 0 | 1 | 2 | 3;
+  if (d.era >= 4 || host.state.tutorialStep > 0) return;
+  const stage = getHighestTech(d, ter.activeFactions);
+  const next = d.era + 1 as DishSlotState['era'];
+  const built = stage >= next && (next === 1 ? d.timeSec >= 22 : next === 2 ? d.timeSec >= 48 : next === 3 ? Boolean(d.acts.route) && d.timeSec >= 68 : Boolean(d.acts.project));
+  const canBegin = next <= 2 && d.entropy >= ERAS[d.era].entropyGoal && d.timeSec >= (next === 1 ? 22 : 48);
+  if (built || canBegin) {
+    d.era = next;
     d.eraTimeSec = 0;
-    d.eraGoals = createEraGoalsBridge(d.era);
+    d.eraGoals = createEraGoals(next);
+    if (next < 3 && !built) {
+      const leader = d.acts.leader ?? ter.activeFactions[0];
+      host.advanceFactionTech(d, leader, 0, next);
+    }
+    if (next === 2 && d.mapId === 'volcanic_rift') d.bridgeBuilt = true;
     host.sfx.playEraUp();
-    pushChronicleEntry(d, `🌟 纪元跨越！世界步入【${ERAS[d.era].name}】！`, 'good');
-
-    if (d.era === 3) {
-      const shouldAwakenRebellion =
-        d.unrest >= 58 || d.glassCracks >= 3 || d.storyFlags.includes('sky_awoken') || host.hasLaw('route_beyond_sky');
-      if (shouldAwakenRebellion) {
-        host.startAwakeningRebellion(d);
-      } else {
-        pushChronicleEntry(d, '✨ 和平与盛世降临终局大考！建奇观或冲刺声望即可加冕你的专属文明结局！', 'good');
-      }
-    }
-  }
-
-  // Era 3 Resolution
-  if (d.era === 3) {
-    if (d.rebellion.active) {
-      host.updateRebellion(d, simDt, true);
-    } else if (d.entropy >= ERAS[3].entropyGoal) {
-      // Choose the exact earned ending based on how the player guided this civilization!
-      const ghosts = d.citizens.filter((c) => c.mutation === 'ghost').length;
-      const cyborgs = d.citizens.filter((c) => c.mutation === 'cyborg').length;
-      const spires = d.buildings.filter((b) => b.type === 'cyber_spire').length;
-      const bestTech = getHighestTech(d, ter.activeFactions);
-      const alliances = countAlliances(d, ter.activeFactions);
-
-      if (ghosts / total >= 0.35) host.finishRun('ghost_takeover');
-      else if (cyborgs / total >= 0.3 && spires >= 2) host.finishRun('cyber_singularity');
-      else if (d.unifiedBy && !d.rebelFaction) host.finishRun('eternal_empire');
-      else if (bestTech >= 3 && d.unrest <= 40) host.finishRun('star_voyage');
-      else if (alliances >= 1 && d.unrest <= 45) host.finishRun('golden_federation');
-      else if (d.schism >= 68 || host.state.stats.warsFought >= 4) host.finishRun('crusade_ashes');
-      else host.finishRun('golden_federation');
-    }
+    pushChronicleEntry(d, `纪元跨越：迈入「${ERAS[d.era].name}」`, 'good');
   }
 }
-
-import { createEraGoals as createEraGoalsBridge } from './ecosystem';

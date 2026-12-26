@@ -16,7 +16,7 @@ import type {
   SeasonType,
 } from './types';
 
-export const TECH_STAGE_NAMES = ['石器农耕', '铁器城邦', '蒸汽黑金', '机械星海'] as const;
+export const TECH_STAGE_NAMES = ['远古薪火', '城邦冷兵器', '蒸汽工业', '现代摩天', '星际奇点'] as const;
 export const DEFAULT_MAP_ID: MapId = 'volcanic_rift';
 
 /**
@@ -25,12 +25,12 @@ export const DEFAULT_MAP_ID: MapId = 'volcanic_rift';
 export const MAPS: MapConfig[] = [
   {
     id: 'pangea_tribes',
-    name: '三族争霸大陆',
-    shortName: '三族陆',
+    name: '远古废土盆地',
+    shortName: '废土盆地',
     topologyTag: '1大洲 · 3群族',
-    playHint: '试试圣约稳住陆路边境',
-    tagline: '一块辽阔大陆毗邻三个部落，农田与边疆天天博弈。',
-    traitDesc: '无海峡阻隔，三族陆路直接合纵连横、争田开战与角逐一统。',
+    playHint: '挖掘坠舰或封存核心',
+    tagline: '残骸埋在环形盆地，旧舰反应炉仍有回响。',
+    traitDesc: '开舱可得工业技术，但泄漏会逼居民弃田撤离。',
     factions: [
       { id: 'alpha', name: '北炎族', color: '#facc15' },
       { id: 'beta', name: '东铁族', color: '#fb923c' },
@@ -44,12 +44,12 @@ export const MAPS: MapConfig[] = [
   },
   {
     id: 'four_archipelago',
-    name: '四海诸侯群岛',
-    shortName: '四岛礁',
+    name: '千岛大都会',
+    shortName: '千岛城',
     topologyTag: '4独立岛 · 4群族',
-    playHint: '结盟通商，观察跨海商船',
-    tagline: '十字海道隔开四方海岛，商船贸易与渡海远征四向交错。',
-    traitDesc: '海运最密集，跨海通商与两栖登陆盛行；警惕海啸吞没低矮海岸！',
+    playHint: '发展现代工程，决定沙洲用途',
+    tagline: '四座主岛与碎沙洲隔水相望，现代工程可改造海岸。',
+    traitDesc: '现代时代可选择填海造楼，或保留潮滩并架高架。',
     factions: [
       { id: 'alpha', name: '西北港', color: '#38bdf8' },
       { id: 'beta', name: '东北礁', color: '#facc15' },
@@ -64,12 +64,12 @@ export const MAPS: MapConfig[] = [
   },
   {
     id: 'ring_atoll',
-    name: '环礁黄金圣岛',
-    shortName: '环礁坛',
+    name: '迷雾星海环礁',
+    shortName: '星海环礁',
     topologyTag: '外环 + 中央圣岛',
-    playHint: '围绕中央沃土拉拢盟友',
-    tagline: '外环两族隔着泻湖，垂涎中央肥沃丰饶的黄金圣岛。',
-    traitDesc: '中央圣岛产粮与声望极高；易演变为围绕圣岛的联盟大战与霸权争夺。',
+    playHint: '开船探索外海奇观',
+    tagline: '灯标之外藏着古老奇观，航船驶入后才会出现争夺。',
+    traitDesc: '远航发现遗迹后，讨伐海怪夺取奇观或用灯标开安全航线。',
     factions: [
       { id: 'alpha', name: '西环族', color: '#2dd4bf' },
       { id: 'beta', name: '东环族', color: '#fb923c' },
@@ -83,12 +83,12 @@ export const MAPS: MapConfig[] = [
   },
   {
     id: 'volcanic_rift',
-    name: '黑曜熔岩裂谷',
+    name: '双岸熔岩裂谷',
     shortName: '火山谷',
     topologyTag: '2岩岸 · 熔岩河',
     playHint: '降甘霖救火，向炉旁施烈焰',
     tagline: '玄武岩双岸夹着奔涌熔岩，天然铸铁场但常有山火与地震。',
-    traitDesc: '初始 38°C、永不结冰；铁器与蒸汽演进 +28%，但酷热易发旱灾山火。',
+    traitDesc: '蒸汽时代可架铁桥；油站建在桥头，抢油队会沿桥争夺。',
     factions: [
       { id: 'alpha', name: '黑曜左岸', color: '#f97316' },
       { id: 'beta', name: '熔炉右岸', color: '#ef4444' },
@@ -101,12 +101,12 @@ export const MAPS: MapConfig[] = [
   },
   {
     id: 'glacier_shatter',
-    name: '碎冰冻融群原',
-    shortName: '碎冰原',
+    name: '冰汽寒冬孤峰',
+    shortName: '冰汽孤峰',
     topologyTag: '5浮冰 · 冻融地形',
-    playHint: '控温解冻，护住寒地农田',
-    tagline: '五座雪原随气温封冻或裂海，严冬缺粮易引发雪地掠夺战。',
-    traitDesc: '初始 -6°C、冰封可陆行；需靠[烈焰升温]破冰护苗，否则极易饥荒。',
+    playHint: '连接地热核心与各部落',
+    tagline: '地热核心立在雪原中心，暴雪会冻停边缘农田。',
+    traitDesc: '地热可接通各部供暖塔，或集中供暖让边民迁往中心。',
     factions: [
       { id: 'alpha', name: '西霜部', color: '#93c5fd' },
       { id: 'beta', name: '东雪部', color: '#67e8f9' },
@@ -120,12 +120,12 @@ export const MAPS: MapConfig[] = [
   },
   {
     id: 'fungal_network',
-    name: '三岛幽林秘境',
-    shortName: '幽林网',
-    topologyTag: '3秘岛 · 天然地脉桥',
-    playHint: '沿地脉桥观察异族交流',
-    tagline: '三座古老秘境以活体藤菌桥相连，地脉辐射与奇物丰沛。',
-    traitDesc: '天然通道相连，异种与奇遇更频发，同时瘟疫也更易跨岛扩散。',
+    name: '世界巨树圣谷',
+    shortName: '巨树圣谷',
+    topologyTag: '4林地 · 根系通道',
+    playHint: '保护主根，或开采巨树',
+    tagline: '大根跨越谷地，工业砍伐会唤醒会夺路的活藤。',
+    traitDesc: '护树保住根桥，砍伐能建炼厂但藤蔓会挡路毁田。',
     factions: [
       { id: 'alpha', name: '北菌部', color: '#c084fc' },
       { id: 'beta', name: '西翠部', color: '#4ade80' },
@@ -908,40 +908,44 @@ export const ACHIEVEMENTS: AchievementConfig[] = [
 export const ERAS: EraConfig[] = [
   {
     index: 0,
-    name: '刀耕火种期',
-    entropyGoal: 360,
+    name: '远古薪火',
+    entropyGoal: 260,
     filterDurationSec: 340,
     subtitle: '播撒先民、开垦农田，抵御严冬与初生部落的土地争端。',
     objectiveHint: '用[生灵/甘霖]稳固粮仓，用[铸铁/盟约/号角]开启部落格局',
   },
   {
     index: 1,
-    name: '诸侯争霸期',
-    entropyGoal: 1550,
+    name: '城邦冷兵器',
+    entropyGoal: 710,
     filterDurationSec: 400,
     subtitle: '铁器锻造、合纵连横、瘟疫山火与地震海啸交织的乱世。',
     objectiveHint: '结盟或一统天下，留意挖出黄金/石油奇遇与地形灾变！',
   },
   {
     index: 2,
-    name: '蒸汽与奇观期',
-    entropyGoal: 5400,
+    name: '蒸汽工业',
+    entropyGoal: 1500,
     filterDurationSec: 460,
     subtitle: '蒸汽机械轰鸣、大一统盛世或裂土叛乱，文明迈向终极分岔口。',
     objectiveHint: '和平建奇观冲[帝国/联邦/星海]，或高压唤醒[破壁弑神]！',
   },
   {
     index: 3,
-    name: '终局大考期',
-    entropyGoal: 11000,
+    name: '现代摩天不夜城',
+    entropyGoal: 3000,
     filterDurationSec: 480,
     subtitle: '黄金加冕、星海启航，或破壁反噬——由你的引导决定终章！',
     objectiveHint: '完成盛世加冕冲向终局；若触发破壁叛乱，用[擦除]镇压飞碟！',
   },
 ];
 
+ERAS.push({ index: 4, name: '星际奇点', entropyGoal: 6600, filterDurationSec: 480, subtitle: '地面文明已望向群星。', objectiveHint: '前往终局现场，观察阵列或方舟完成。' });
+
 // Page 1 (6 core creation/climate/diplomacy/eraser droppers) unlocked immediately
 export const DEFAULT_UNLOCKED_DROPPERS: DropperId[] = DROPPERS.slice(0, 6).map((d) => d.id);
+
+DROPPERS.push({ id: 'black_obelisk', name: '黑色方尖碑', shortName: '黑碑', costFaith: 34, cooldownSec: 85, unlockEra: 0, color: '#d8b4fe', desc: '在有居民的安全地点投下，引来朝拜。共鸣完成后，仅该部落跨入现代。', comboHint: '对岸仍可保留草屋与篝火。' });
 
 export const DROPPER_BY_ID: Record<DropperId, DropperConfig> = DROPPERS.reduce(
   (acc, dropper) => {

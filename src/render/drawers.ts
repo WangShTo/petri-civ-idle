@@ -28,7 +28,7 @@ export interface DrawerHitZones {
   backdropDismiss: Rect;
   closeBtn: Rect;
   // Miracles drawer
-  miracleCatTabs: Array<{ page: 0 | 1 | 2; rect: Rect }>;
+  miracleCatTabs: Array<{ page: 0 | 1 | 2 | 3; rect: Rect }>;
   miracleCards: Array<{ id: DropperId; rect: Rect }>;
   // Realm drawer
   realmTabs: Array<{ tab: 'biomes' | 'worlds'; rect: Rect }>;
@@ -58,6 +58,7 @@ export interface DrawerHitZones {
   lawCards: Array<{ id: LawId; rect: Rect }>;
   lawRerollBtn: Rect;
   endingRestartBtn: Rect;
+  endingEndlessBtn: Rect;
   endingSwitchMapBtn: Rect;
   endingMetaBtn: Rect;
 }
@@ -92,12 +93,14 @@ export function createEmptyDrawerZones(): DrawerHitZones {
     lawCards: [],
     lawRerollBtn: { ...EMPTY_RECT },
     endingRestartBtn: { ...EMPTY_RECT },
+    endingEndlessBtn: { ...EMPTY_RECT },
     endingSwitchMapBtn: { ...EMPTY_RECT },
     endingMetaBtn: { ...EMPTY_RECT },
   };
 }
 
 const MIRACLE_TAGS: Record<DropperId, string> = {
+  black_obelisk: '跃迁',
   seed_life: '播撒先民',
   rain_grain: '降雨补粮',
   heat_flame: '升温助锻',
@@ -346,13 +349,14 @@ function drawMiraclesDrawer(
   const st = engine.state;
   drawDrawerHeader(ctx, panel, '💧 神迹滴管', `★${Math.floor(st.faith)}`, '#38bdf8', zones);
 
-  const cats: Array<{ page: 0 | 1 | 2; label: string }> = [
+  const cats: Array<{ page: 0 | 1 | 2 | 3; label: string }> = [
     { page: 0, label: '创生·天象' },
     { page: 1, label: '征战·地貌' },
     { page: 2, label: '异变·奇观' },
+    { page: 3, label: '跃迁' },
   ];
   const tabY = panel.y + 34;
-  const tabW = Math.floor((panel.width - 28 - 10) / 3);
+  const tabW = Math.floor((panel.width - 28 - (cats.length - 1) * 5) / cats.length);
   zones.miracleCatTabs = [];
   for (let i = 0; i < cats.length; i++) {
     const r: Rect = { x: panel.x + 14 + i * (tabW + 5), y: tabY, width: tabW, height: 22 };
@@ -528,17 +532,18 @@ function drawRealmDrawer(
     let cy = tabY + 30;
     zones.dishSlotBtns = [];
     let sx = panel.x + 14;
+    const slotWidth = Math.min(78, Math.floor((panel.width - 28) / Math.max(3, st.dishes.length)) - 5);
     for (let i = 0; i < st.dishes.length; i++) {
       const slot = st.dishes[i];
-      const r: Rect = { x: sx, y: cy, width: 78, height: 26 };
+      const r: Rect = { x: sx, y: cy, width: slotWidth, height: 26 };
       zones.dishSlotBtns.push({ index: i, rect: r });
       const active = i === st.activeDishIndex;
       drawGlassCard(ctx, r, active ? 'rgba(14,116,144,0.5)' : 'rgba(15,23,42,0.8)', active ? '#38bdf8' : 'rgba(71,85,105,0.45)');
       ctx.font = 'bold 9.5px system-ui, sans-serif';
       ctx.fillStyle = active ? '#e0f2fe' : '#cbd5e1';
       ctx.textAlign = 'center';
-      ctx.fillText(`#${i + 1} ${MAP_BY_ID[slot.mapId].shortName}`, r.x + r.width / 2, r.y + 16.5);
-      sx += 84;
+      ctx.fillText(`#${i + 1} ${MAP_BY_ID[slot.mapId].shortName}`, r.x + r.width / 2, r.y + 16.5, r.width - 7);
+      sx += slotWidth + 5;
     }
     if (st.dishes.length < 3) {
       const cost = engine.getNewDishCost();
@@ -1165,9 +1170,9 @@ export function drawEndingSummaryModal(
   const cw = Math.min(w - 28, 354);
   const legacy = engine.nextRunLegacy;
   const dish = engine.activeDish();
-  const milestones = getRunMilestones(dish);
-  const recapHeight = milestones.length ? 27 + milestones.length * 18 : 0;
-  const ch = (legacy ? 310 : 286) + recapHeight;
+  const recap = dish.acts.recap;
+  const recapHeight = recap.length ? 108 : 0;
+  const ch = (legacy ? 353 : 329) + recapHeight;
   const box: Rect = { x: Math.floor((w - cw) / 2), y: Math.floor((h - ch) / 2), width: cw, height: ch };
   drawGlassPanel(ctx, box, ending.color, 'rgba(10,16,30,0.97)');
 
@@ -1199,14 +1204,17 @@ export function drawEndingSummaryModal(
     statR.y + 38,
   );
 
-  if (milestones.length) {
-    const title = dish.followedFaction ? `本局回顾 · 关注${getFactionName(dish.mapId, dish.followedFaction)}` : '本局回顾';
-    ctx.font = 'bold 10.5px system-ui, sans-serif';
+  if (recap.length) {
+    ctx.font = 'bold 11px system-ui, sans-serif';
     ctx.fillStyle = '#e2e8f0';
-    ctx.fillText(title, box.x + 18, box.y + 200, cw - 36);
-    for (const [i, entry] of milestones.entries()) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText(`◆ ${entry.text}`, box.x + 18, box.y + 219 + i * 18, cw - 36);
+    ctx.fillText('三步因果复盘', box.x + 18, box.y + 201);
+    for (const [i, entry] of recap.entries()) {
+      ctx.fillStyle = '#abebd5';
+      ctx.font = 'bold 9.5px system-ui, sans-serif';
+      ctx.fillText(`第 ${entry.year} 年`, box.x + 18, box.y + 224 + i * 27);
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillStyle = '#d7e1e6';
+      drawWrappedText(ctx, entry.text, box.x + 62, box.y + 223 + i * 27, cw - 80, 11, 2);
     }
   }
   if (legacy) {
@@ -1215,7 +1223,14 @@ export function drawEndingSummaryModal(
     ctx.fillText(`下局遗产 · ${legacy.name}`, box.x + 18, box.y + 203 + recapHeight, cw - 36);
   }
 
-  const btnY = box.y + (legacy ? 220 : 196) + recapHeight;
+  const endlessY = box.y + (legacy ? 220 : 196) + recapHeight;
+  zones.endingEndlessBtn = { x: box.x + 18, y: endlessY, width: cw - 36, height: 37 };
+  drawGlassCard(ctx, zones.endingEndlessBtn, '#176454', '#84e6ba');
+  ctx.fillStyle = '#e9fff2';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 12px system-ui, sans-serif';
+  ctx.fillText('留在这个世界继续玩（无尽沙盒）', box.x + cw / 2, endlessY + 23);
+  const btnY = endlessY + 43;
   zones.endingRestartBtn = { x: box.x + 18, y: btnY, width: cw - 36, height: 36 };
   drawGlassCard(ctx, zones.endingRestartBtn, 'rgba(14,116,144,0.65)', '#38bdf8');
   ctx.font = 'bold 12px system-ui, sans-serif';
