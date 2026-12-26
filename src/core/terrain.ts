@@ -1,16 +1,26 @@
-import type { FactionId, MapId, TerrainMod } from './types';
+import { BIOME_BY_INDEX, BIOME_TO_INDEX, defaultFactionBiomesForMap } from './biomes';
+import type { BiomeId, FactionId, MapId, TerrainMod } from './types';
 
-// Enlarged logical world: 176x176 (~1.9x playable land area vs old 128x128!)
-export const WORLD_SIZE = 176;
+// True expanded v7.0 world: 320x320 (~3.3x area vs v6.0, ~6.2x vs v5.0!)
+export const WORLD_SIZE = 320;
 export const WORLD_HALF = WORLD_SIZE / 2;
-export const WORLD_RADIUS = 84;
+export const WORLD_RADIUS = 152;
 
-export type DecorKind = 'pine' | 'palm' | 'vent' | 'ice_crystal' | 'shroom';
+export type DecorKind =
+  | 'pine'
+  | 'palm'
+  | 'vent'
+  | 'ice_crystal'
+  | 'shroom'
+  | 'mountain_rock'
+  | 'wheat'
+  | 'cactus';
 
 export interface TreeSpot {
   x: number;
   y: number;
   faction: FactionId;
+  biome: BiomeId;
   phase: number;
   tall: boolean;
   kind: DecorKind;
@@ -57,6 +67,7 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
 export class DishTerrain {
   mapId: MapId = 'pangea_tribes';
   readonly heightMap = new Float32Array(WORLD_SIZE * WORLD_SIZE);
+  readonly biomeMap = new Uint8Array(WORLD_SIZE * WORLD_SIZE);
   readonly myceliumMap = new Uint8Array(WORLD_SIZE * WORLD_SIZE);
   readonly scorchMap = new Uint8Array(WORLD_SIZE * WORLD_SIZE);
   readonly fissureMap = new Uint8Array(WORLD_SIZE * WORLD_SIZE);
@@ -67,16 +78,22 @@ export class DishTerrain {
     delta: [],
   };
   readonly activeFactions: FactionId[] = ['alpha', 'beta', 'gamma'];
+  factionBiomes: Record<FactionId, BiomeId> = {
+    alpha: 'plain',
+    beta: 'mountain',
+    gamma: 'forest',
+    delta: 'desert',
+  };
   readonly factionCenters: Record<FactionId, WorldPoint> = {
-    alpha: { x: WORLD_HALF, y: WORLD_HALF - 38 },
-    beta: { x: WORLD_HALF + 36, y: WORLD_HALF + 28 },
-    gamma: { x: WORLD_HALF - 36, y: WORLD_HALF + 28 },
+    alpha: { x: WORLD_HALF, y: WORLD_HALF - 70 },
+    beta: { x: WORLD_HALF + 66, y: WORLD_HALF + 52 },
+    gamma: { x: WORLD_HALF - 66, y: WORLD_HALF + 52 },
     delta: { x: WORLD_HALF, y: WORLD_HALF },
   };
   readonly factionDocks: Record<FactionId, WorldPoint> = {
-    alpha: { x: WORLD_HALF, y: WORLD_HALF - 20 },
-    beta: { x: WORLD_HALF + 20, y: WORLD_HALF + 12 },
-    gamma: { x: WORLD_HALF - 20, y: WORLD_HALF + 12 },
+    alpha: { x: WORLD_HALF, y: WORLD_HALF - 36 },
+    beta: { x: WORLD_HALF + 36, y: WORLD_HALF + 22 },
+    gamma: { x: WORLD_HALF - 36, y: WORLD_HALF + 22 },
     delta: { x: WORLD_HALF, y: WORLD_HALF },
   };
   readonly bridges: BridgeSpan[] = [];
@@ -104,49 +121,50 @@ export class DishTerrain {
   }
 
   private sampleHeight(mapId: MapId, x: number, y: number, dx: number, dy: number, dist: number): number {
-    const edgeFalloff = Math.max(0, 1 - Math.pow(dist, 4.4));
+    const edgeFalloff = Math.max(0, 1 - Math.pow(dist, 4.8));
     const nx = x * (128 / WORLD_SIZE);
     const ny = y * (128 / WORLD_SIZE);
 
     if (mapId === 'pangea_tribes') {
       const n =
-        vnoise(nx * 0.07 + 3.1, ny * 0.07 + 5.2) * 0.6 +
-        vnoise(nx * 0.16 + 11.4, ny * 0.16 + 2.3) * 0.4;
-      const dome = Math.exp(-(dist * dist * 1.48)) * 0.8;
-      const centerPeak = Math.exp(-(dist * dist * 22)) * 0.16;
-      return Math.max(0, (n * 0.34 + dome + centerPeak) * edgeFalloff);
+        vnoise(nx * 0.068 + 3.1, ny * 0.068 + 5.2) * 0.56 +
+        vnoise(nx * 0.16 + 11.4, ny * 0.16 + 2.3) * 0.3 +
+        vnoise(nx * 0.32 + 4.9, ny * 0.32 + 7.1) * 0.14;
+      const dome = Math.exp(-(dist * dist * 1.38)) * 0.82;
+      const ridge = Math.exp(-((dx - 0.36) ** 2 * 10 + (dy - 0.24) ** 2 * 8)) * 0.22;
+      return Math.max(0, (n * 0.35 + dome + ridge) * edgeFalloff);
     }
 
     if (mapId === 'four_archipelago') {
       const n =
-        vnoise(nx * 0.085 + 6.4, ny * 0.085 + 1.8) * 0.62 +
-        vnoise(nx * 0.18 + 2.2, ny * 0.18 + 9.7) * 0.38;
-      const nw = Math.exp(-((dx + 0.43) ** 2 * 9.5 + (dy + 0.41) ** 2 * 9.5)) * 0.8;
-      const ne = Math.exp(-((dx - 0.43) ** 2 * 9.5 + (dy + 0.41) ** 2 * 9.5)) * 0.8;
-      const sw = Math.exp(-((dx + 0.43) ** 2 * 9.5 + (dy - 0.41) ** 2 * 9.5)) * 0.8;
-      const se = Math.exp(-((dx - 0.43) ** 2 * 9.5 + (dy - 0.41) ** 2 * 9.5)) * 0.8;
-      const crossChannel = (Math.exp(-(dx * dx * 28)) + Math.exp(-(dy * dy * 28))) * 0.42;
+        vnoise(nx * 0.08 + 6.4, ny * 0.08 + 1.8) * 0.6 +
+        vnoise(nx * 0.18 + 2.2, ny * 0.18 + 9.7) * 0.4;
+      const nw = Math.exp(-((dx + 0.44) ** 2 * 8.4 + (dy + 0.42) ** 2 * 8.4)) * 0.84;
+      const ne = Math.exp(-((dx - 0.44) ** 2 * 8.4 + (dy + 0.42) ** 2 * 8.4)) * 0.86;
+      const sw = Math.exp(-((dx + 0.44) ** 2 * 8.4 + (dy - 0.42) ** 2 * 8.4)) * 0.84;
+      const se = Math.exp(-((dx - 0.44) ** 2 * 8.4 + (dy - 0.42) ** 2 * 8.4)) * 0.84;
+      const crossChannel = (Math.exp(-(dx * dx * 30)) + Math.exp(-(dy * dy * 30))) * 0.42;
       return Math.max(0, (n * 0.32 + nw + ne + sw + se - crossChannel) * edgeFalloff);
     }
 
     if (mapId === 'ring_atoll') {
       const n =
-        vnoise(nx * 0.08 + 5.7, ny * 0.08 + 1.9) * 0.65 +
-        vnoise(nx * 0.17 + 12.1, ny * 0.17 + 7.4) * 0.35;
-      const ring = Math.exp(-Math.pow((dist - 0.72) * 5.2, 2)) * 0.8;
-      const centerIsle = Math.exp(-(dist * dist * 14.5)) * 0.78;
+        vnoise(nx * 0.08 + 5.7, ny * 0.08 + 1.9) * 0.62 +
+        vnoise(nx * 0.17 + 12.1, ny * 0.17 + 7.4) * 0.38;
+      const ring = Math.exp(-Math.pow((dist - 0.72) * 5.0, 2)) * 0.82;
+      const centerIsle = Math.exp(-(dist * dist * 13.5)) * 0.8;
       const lagoonMoat = Math.exp(-Math.pow((dist - 0.39) * 7.2, 2)) * 0.62;
       return Math.max(0, (n * 0.28 + ring + centerIsle - lagoonMoat) * edgeFalloff);
     }
 
     if (mapId === 'volcanic_rift') {
       const n =
-        vnoise(nx * 0.085 + 8.3, ny * 0.085 + 3.1) * 0.6 +
-        vnoise(nx * 0.19 + 2.4, ny * 0.19 + 11.2) * 0.4;
-      const riftCurve = dx - Math.sin(dy * 2.8) * 0.13;
-      const leftPlate = Math.exp(-((dx + 0.48) ** 2 * 4.2 + dy * dy * 1.9)) * 0.82;
-      const rightPlate = Math.exp(-((dx - 0.48) ** 2 * 4.2 + dy * dy * 1.9)) * 0.82;
-      const lavaRift = Math.exp(-(riftCurve * riftCurve * 26)) * 0.78;
+        vnoise(nx * 0.082 + 8.3, ny * 0.082 + 3.1) * 0.58 +
+        vnoise(nx * 0.19 + 2.4, ny * 0.19 + 11.2) * 0.42;
+      const riftCurve = dx - Math.sin(dy * 2.8) * 0.12;
+      const leftPlate = Math.exp(-((dx + 0.48) ** 2 * 3.9 + dy * dy * 1.8)) * 0.85;
+      const rightPlate = Math.exp(-((dx - 0.48) ** 2 * 3.9 + dy * dy * 1.8)) * 0.85;
+      const lavaRift = Math.exp(-(riftCurve * riftCurve * 28)) * 0.78;
       return Math.max(0, (n * 0.38 + leftPlate + rightPlate - lavaRift) * edgeFalloff);
     }
 
@@ -155,11 +173,11 @@ export class DishTerrain {
         vnoise(nx * 0.075 + 14.2, ny * 0.075 + 6.8) * 0.6 +
         vnoise(nx * 0.17 + 4.1, ny * 0.17 + 9.9) * 0.4;
       const floes =
-        Math.exp(-((dx + 0.48) ** 2 * 11.8 + (dy + 0.32) ** 2 * 11.8)) * 0.8 +
-        Math.exp(-((dx - 0.46) ** 2 * 11.8 + (dy + 0.35) ** 2 * 11.8)) * 0.8 +
-        Math.exp(-((dx + 0.42) ** 2 * 11.8 + (dy - 0.42) ** 2 * 11.8)) * 0.8 +
-        Math.exp(-((dx - 0.46) ** 2 * 11.8 + (dy - 0.38) ** 2 * 11.8)) * 0.8 +
-        Math.exp(-(dx * dx * 16 + dy * dy * 16)) * 0.78;
+        Math.exp(-((dx + 0.48) ** 2 * 10.6 + (dy + 0.32) ** 2 * 10.6)) * 0.82 +
+        Math.exp(-((dx - 0.46) ** 2 * 10.6 + (dy + 0.35) ** 2 * 10.6)) * 0.84 +
+        Math.exp(-((dx + 0.42) ** 2 * 10.6 + (dy - 0.42) ** 2 * 10.6)) * 0.82 +
+        Math.exp(-((dx - 0.46) ** 2 * 10.6 + (dy - 0.38) ** 2 * 10.6)) * 0.82 +
+        Math.exp(-(dx * dx * 15 + dy * dy * 15)) * 0.8;
       return Math.max(0, (n * 0.3 + floes) * edgeFalloff);
     }
 
@@ -167,12 +185,12 @@ export class DishTerrain {
     const n =
       vnoise(nx * 0.09 + 3.4, ny * 0.09 + 15.6) * 0.58 +
       vnoise(nx * 0.2 + 7.7, ny * 0.2 + 2.8) * 0.42;
-    const topLobe = Math.exp(-((dx) ** 2 * 8.6 + (dy + 0.47) ** 2 * 8.6)) * 0.82;
-    const blLobe = Math.exp(-((dx + 0.45) ** 2 * 8.6 + (dy - 0.36) ** 2 * 8.6)) * 0.82;
-    const brLobe = Math.exp(-((dx - 0.45) ** 2 * 8.6 + (dy - 0.36) ** 2 * 8.6)) * 0.82;
-    const root1 = Math.exp(-Math.pow((dx * 0.78 + (dy + 0.05) * 0.62) * 8.5, 2)) * (dist < 0.58 ? 0.42 : 0);
-    const root2 = Math.exp(-Math.pow((dx * 0.78 - (dy + 0.05) * 0.62) * 8.5, 2)) * (dist < 0.58 ? 0.42 : 0);
-    const root3 = Math.exp(-Math.pow((dy - 0.36) * 11, 2)) * (Math.abs(dx) < 0.45 ? 0.42 : 0);
+    const topLobe = Math.exp(-((dx) ** 2 * 8.0 + (dy + 0.48) ** 2 * 8.0)) * 0.84;
+    const blLobe = Math.exp(-((dx + 0.46) ** 2 * 8.0 + (dy - 0.37) ** 2 * 8.0)) * 0.84;
+    const brLobe = Math.exp(-((dx - 0.46) ** 2 * 8.0 + (dy - 0.37) ** 2 * 8.0)) * 0.84;
+    const root1 = Math.exp(-Math.pow((dx * 0.78 + (dy + 0.05) * 0.62) * 8.5, 2)) * (dist < 0.6 ? 0.44 : 0);
+    const root2 = Math.exp(-Math.pow((dx * 0.78 - (dy + 0.05) * 0.62) * 8.5, 2)) * (dist < 0.6 ? 0.44 : 0);
+    const root3 = Math.exp(-Math.pow((dy - 0.37) * 10.5, 2)) * (Math.abs(dx) < 0.46 ? 0.44 : 0);
     return Math.max(0, (n * 0.3 + topLobe + blLobe + brLobe + Math.max(root1, root2, root3)) * edgeFalloff);
   }
 
@@ -180,7 +198,7 @@ export class DishTerrain {
     const dx = wx - WORLD_HALF;
     const dy = wy - WORLD_HALF;
     if (this.mapId === 'pangea_tribes') {
-      if (dy < -8) return 'alpha';
+      if (dy < -14) return 'alpha';
       return dx >= 0 ? 'beta' : 'gamma';
     }
     if (this.mapId === 'four_archipelago') {
@@ -195,98 +213,122 @@ export class DishTerrain {
       return dx < 0 ? 'alpha' : 'beta';
     }
     if (this.mapId === 'fungal_network') {
-      if (dy < -6) return 'alpha';
+      if (dy < -10) return 'alpha';
       return dx < 0 ? 'beta' : 'gamma';
     }
     if (this.mapId === 'glacier_shatter') {
       const dist = Math.hypot(dx, dy) / WORLD_RADIUS;
-      if (dist < 0.26) return 'gamma';
+      if (dist < 0.27) return 'gamma';
       return dx < 0 ? 'alpha' : 'beta';
     }
     return dx < 0 ? 'alpha' : 'beta';
   }
 
-  private paletteForMap(
+  private sampleBiome(x: number, y: number, h: number): BiomeId {
+    const fac = this.factionAt(x, y);
+    const base = this.factionBiomes[fac] ?? 'plain';
+    const nx = x * (128 / WORLD_SIZE);
+    const ny = y * (128 / WORLD_SIZE);
+    const n1 = vnoise(nx * 0.095 + 17.3, ny * 0.095 + 9.1);
+    const n2 = vnoise(nx * 0.14 + 3.7, ny * 0.14 + 21.4);
+
+    // High alpine ridges become mountain peaks naturally; cold fringes pick up tundra pockets
+    if (h > 0.78 && base !== 'desert') return 'mountain';
+    if (h > 0.71 && n1 > 0.62 && base !== 'desert') return 'mountain';
+    if (base === 'plain' && n1 > 0.76 && h > 0.5) return 'forest';
+    if (base === 'forest' && n1 < 0.22 && h < 0.56) return 'plain';
+    if (base === 'desert' && n2 > 0.8 && h < 0.53) return 'plain'; // desert oasis pocket!
+    if (base === 'mountain' && h < 0.5 && n2 < 0.34) return 'forest';
+    if (base === 'tundra' && h > 0.72) return 'mountain';
+    return base;
+  }
+
+  private paletteForTile(
     mapId: MapId,
     x: number,
     y: number,
     h: number,
+    biome: BiomeId,
     speck: boolean,
     dither: boolean,
     idx: number,
   ): [number, number, number] {
     // Persistent earthquake canyon / magma crack scar
     if (this.fissureMap[idx] > 0) {
-      if (h < 0.34) {
-        return dither ? [185, 42, 22] : [72, 22, 28];
-      }
-      return speck ? [64, 48, 44] : [44, 34, 34];
+      if (h < 0.35) return dither ? [195, 48, 24] : [76, 24, 30];
+      return speck ? [68, 50, 46] : [46, 36, 36];
     }
 
     // Persistent spore mycelium biome creep
-    if (h >= 0.41 && this.myceliumMap[idx] > 0) {
-      return speck ? [168, 85, 247] : dither ? [107, 46, 168] : [74, 178, 128];
+    if (h >= 0.415 && this.myceliumMap[idx] > 0) {
+      return speck ? [172, 92, 248] : dither ? [108, 48, 170] : [76, 182, 130];
     }
 
     let base: [number, number, number];
-    if (mapId === 'pangea_tribes') {
-      if (h < 0.28) base = speck ? [24, 74, 112] : [18, 58, 92];
-      else if (h < 0.38) base = dither ? [52, 152, 174] : [32, 112, 146];
-      else if (h < 0.42) base = [226, 202, 146];
-      else {
-        const fac = this.factionAt(x, y);
-        if (fac === 'alpha') {
-          base = h > 0.66 ? [168, 128, 72] : speck ? [184, 156, 82] : [156, 134, 72];
-        } else if (fac === 'beta') {
-          base = h > 0.66 ? [122, 92, 82] : speck ? [142, 112, 88] : [118, 96, 78];
-        } else {
-          base = h > 0.66 ? [52, 126, 68] : speck ? [88, 178, 86] : [68, 154, 74];
-        }
+    // Water / lava / glacial sea palettes by map
+    if (h < 0.415) {
+      if (mapId === 'volcanic_rift') {
+        if (h < 0.24) base = speck ? [249, 115, 22] : [185, 28, 28];
+        else if (h < 0.35) base = dither ? [234, 88, 12] : [153, 27, 27];
+        else base = h > 0.388 ? [251, 146, 60] : [124, 45, 18];
+      } else if (mapId === 'glacier_shatter') {
+        if (h < 0.25) base = speck ? [20, 52, 88] : [14, 38, 70];
+        else if (h < 0.36) base = dither ? [42, 102, 142] : [26, 78, 116];
+        else base = h > 0.39 ? [206, 238, 252] : [102, 176, 210];
+      } else if (mapId === 'fungal_network') {
+        if (h < 0.25) base = speck ? [30, 58, 56] : [20, 44, 42];
+        else if (h < 0.36) base = dither ? [48, 112, 82] : [32, 82, 66];
+        else base = h > 0.39 ? [142, 240, 148] : [74, 158, 104];
+      } else if (mapId === 'ring_atoll') {
+        if (h < 0.25) base = speck ? [14, 76, 122] : [10, 56, 96];
+        else if (h < 0.36) base = dither && h > 0.31 ? [42, 194, 204] : [20, 138, 166];
+        else base = h > 0.39 ? [184, 248, 242] : [78, 220, 212];
+      } else {
+        if (h < 0.26) base = speck ? [20, 68, 110] : [14, 52, 88];
+        else if (h < 0.365) base = dither ? [44, 138, 170] : [28, 102, 140];
+        else base = h > 0.395 ? [178, 238, 238] : [68, 180, 192];
       }
-    } else if (mapId === 'four_archipelago') {
-      if (h < 0.25) base = speck ? [18, 66, 108] : [14, 52, 88];
-      else if (h < 0.35) base = dither ? [42, 136, 168] : [26, 100, 138];
-      else if (h < 0.40) base = h > 0.382 ? [178, 240, 238] : [70, 184, 192];
-      else if (h < 0.45) base = speck ? [220, 192, 132] : [234, 208, 148];
-      else if (h < 0.62) base = speck ? [94, 184, 92] : [72, 160, 78];
-      else base = dither ? [58, 136, 68] : [48, 122, 60];
-    } else if (mapId === 'ring_atoll') {
-      if (h < 0.25) base = speck ? [14, 78, 124] : [10, 58, 98];
-      else if (h < 0.35) base = dither && h > 0.31 ? [45, 198, 206] : [20, 142, 168];
-      else if (h < 0.40) base = h > 0.382 ? [186, 250, 244] : [82, 224, 214];
-      else if (h < 0.455) base = speck ? [242, 222, 168] : [250, 234, 186];
-      else {
-        const dist = Math.hypot((x - WORLD_HALF) / WORLD_RADIUS, (y - WORLD_HALF) / WORLD_RADIUS);
-        if (dist < 0.29) base = speck ? [245, 196, 78] : [218, 165, 58];
-        else if (h < 0.62) base = speck ? [102, 204, 108] : [76, 178, 94];
-        else base = dither ? [56, 148, 80] : [48, 132, 72];
-      }
-    } else if (mapId === 'volcanic_rift') {
-      if (h < 0.24) base = speck ? [249, 115, 22] : [185, 28, 28];
-      else if (h < 0.35) base = dither ? [234, 88, 12] : [153, 27, 27];
-      else if (h < 0.40) base = h > 0.382 ? [251, 146, 60] : [124, 45, 18];
-      else if (h < 0.45) base = speck ? [92, 64, 51] : [115, 78, 56];
-      else if (h < 0.62) base = speck ? [68, 64, 72] : [54, 52, 60];
-      else base = dither ? [86, 78, 88] : [72, 65, 74];
-    } else if (mapId === 'glacier_shatter') {
-      if (h < 0.25) base = speck ? [22, 54, 88] : [16, 40, 72];
-      else if (h < 0.35) base = dither ? [46, 106, 144] : [30, 82, 118];
-      else if (h < 0.40) base = h > 0.382 ? [210, 240, 252] : [116, 184, 214];
-      else if (h < 0.45) base = speck ? [180, 218, 236] : [196, 230, 246];
-      else if (h < 0.62) base = speck ? [216, 238, 250] : [196, 224, 242];
-      else base = dither ? [234, 246, 255] : [218, 236, 248];
+      return base;
+    }
+
+    // Coastal shoreline sand / frost shore
+    if (h < 0.445) {
+      if (biome === 'tundra') base = speck ? [182, 218, 238] : [196, 228, 246];
+      else if (biome === 'mountain' && mapId === 'volcanic_rift') base = speck ? [94, 68, 56] : [112, 82, 62];
+      else if (biome === 'desert') base = speck ? [236, 206, 134] : [244, 216, 148];
+      else base = speck ? [218, 194, 138] : [232, 210, 154];
+    } else if (biome === 'plain') {
+      // Rich sunlit golden-green fertile meadows
+      if (h > 0.68) base = speck ? [144, 188, 76] : [126, 174, 68];
+      else if (h > 0.55) base = speck ? [154, 198, 84] : dither ? [132, 184, 74] : [118, 172, 70];
+      else base = speck ? [168, 206, 92] : [142, 190, 82];
+    } else if (biome === 'forest') {
+      // Deep emerald canopy & mossy woodland
+      const canopy = ((x * 5 + y * 9) & 15) < 4;
+      if (h > 0.66) base = canopy ? [32, 92, 52] : [42, 114, 62];
+      else if (h > 0.54) base = speck ? [58, 144, 74] : canopy ? [36, 102, 56] : [48, 128, 66];
+      else base = speck ? [72, 158, 82] : [56, 138, 72];
+    } else if (biome === 'mountain') {
+      // Alpine slate rock ridges with snow-capped summits
+      if (h > 0.79) base = speck ? [242, 248, 255] : [220, 232, 244];
+      else if (h > 0.69) base = dither ? [148, 156, 168] : [122, 130, 142];
+      else if (h > 0.57) base = speck ? [112, 118, 128] : [94, 100, 112];
+      else base = speck ? [108, 102, 92] : [92, 88, 82];
+    } else if (biome === 'desert') {
+      // Warm ochre dunes with wind ripple dither
+      const ripple = ((x + Math.floor(y * 0.5)) & 7) === 0;
+      if (h > 0.66) base = ripple ? [204, 138, 62] : [188, 122, 54];
+      else if (h > 0.54) base = ripple ? [234, 178, 92] : speck ? [216, 158, 76] : [224, 168, 84];
+      else base = ripple ? [242, 194, 108] : [230, 182, 98];
     } else {
-      // fungal_network
-      if (h < 0.25) base = speck ? [34, 62, 58] : [22, 46, 44];
-      else if (h < 0.35) base = dither ? [52, 116, 84] : [36, 86, 68];
-      else if (h < 0.40) base = h > 0.382 ? [146, 244, 148] : [78, 164, 106];
-      else if (h < 0.46) base = speck ? [88, 206, 134] : [72, 168, 118];
-      else if (h < 0.62) base = speck ? [116, 78, 148] : [94, 64, 126];
-      else base = dither ? [144, 96, 178] : [124, 82, 158];
+      // tundra: frozen blue-white snowfield & permafrost
+      if (h > 0.68) base = speck ? [240, 248, 255] : [222, 238, 250];
+      else if (h > 0.54) base = speck ? [212, 234, 248] : dither ? [196, 224, 242] : [184, 214, 236];
+      else base = speck ? [174, 208, 230] : [162, 198, 224];
     }
 
     // Wildfire / crater scorch tint on land
-    if (h >= 0.41 && this.scorchMap[idx] > 0) {
+    if (this.scorchMap[idx] > 0) {
       return [
         Math.round(base[0] * 0.48),
         Math.round(base[1] * 0.44),
@@ -296,7 +338,7 @@ export class DishTerrain {
     return base;
   }
 
-  generate(mapId: MapId, mods: TerrainMod[] = []): void {
+  generate(mapId: MapId, mods: TerrainMod[] = [], customBiomes?: Record<FactionId, BiomeId>): void {
     this.mapId = mapId;
     this.myceliumMap.fill(0);
     this.scorchMap.fill(0);
@@ -313,6 +355,8 @@ export class DishTerrain {
       this.activeFactions.push('alpha', 'beta', 'gamma');
     }
 
+    this.factionBiomes = customBiomes ? { ...customBiomes } : defaultFactionBiomesForMap(mapId);
+
     for (let y = 0; y < WORLD_SIZE; y++) {
       for (let x = 0; x < WORLD_SIZE; x++) {
         const dx = (x - WORLD_HALF) / WORLD_RADIUS;
@@ -321,9 +365,13 @@ export class DishTerrain {
         const idx = y * WORLD_SIZE + x;
         if (dist > 1) {
           this.heightMap[idx] = -1;
+          this.biomeMap[idx] = 0;
           continue;
         }
-        this.heightMap[idx] = this.sampleHeight(mapId, x, y, dx, dy, dist);
+        const h = this.sampleHeight(mapId, x, y, dx, dy, dist);
+        this.heightMap[idx] = h;
+        const b = this.sampleBiome(x, y, h);
+        this.biomeMap[idx] = BIOME_TO_INDEX[b];
       }
     }
 
@@ -335,13 +383,8 @@ export class DishTerrain {
     this.populateDecor();
   }
 
-  /**
-   * Apply a dynamic terrain mutation (earthquake fissure, tsunami submerge, uplift bridge, spore mycelium, scorch)
-   * and immediately re-bake offscreen terrain canvases + walkable pools!
-   */
   applyMod(mod: TerrainMod): { changedLandPixels: number } {
     const changed = this.applyModToGrid(mod);
-    // Remove trees sunk into water or blasted by fissures
     for (let i = this.trees.length - 1; i >= 0; i--) {
       const t = this.trees[i];
       if (this.heightAt(t.x, t.y) < 0.42) this.trees.splice(i, 1);
@@ -352,11 +395,11 @@ export class DishTerrain {
 
   private applyModToGrid(mod: TerrainMod): number {
     let changed = 0;
-    const r = Math.max(3, mod.radius);
-    const minX = Math.max(0, Math.floor(Math.min(mod.x, mod.x2 ?? mod.x) - r - 2));
-    const maxX = Math.min(WORLD_SIZE - 1, Math.ceil(Math.max(mod.x, mod.x2 ?? mod.x) + r + 2));
-    const minY = Math.max(0, Math.floor(Math.min(mod.y, mod.y2 ?? mod.y) - r - 2));
-    const maxY = Math.min(WORLD_SIZE - 1, Math.ceil(Math.max(mod.y, mod.y2 ?? mod.y) + r + 2));
+    const r = Math.max(4, mod.radius);
+    const minX = Math.max(0, Math.floor(Math.min(mod.x, mod.x2 ?? mod.x) - r - 3));
+    const maxX = Math.min(WORLD_SIZE - 1, Math.ceil(Math.max(mod.x, mod.x2 ?? mod.x) + r + 3));
+    const minY = Math.max(0, Math.floor(Math.min(mod.y, mod.y2 ?? mod.y) - r - 3));
+    const maxY = Math.min(WORLD_SIZE - 1, Math.ceil(Math.max(mod.y, mod.y2 ?? mod.y) + r + 3));
 
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
@@ -365,12 +408,12 @@ export class DishTerrain {
         if (h < 0) continue;
 
         if (mod.kind === 'fissure') {
-          const x2 = mod.x2 ?? mod.x + r * 2;
+          const x2 = mod.x2 ?? mod.x + r * 2.2;
           const y2 = mod.y2 ?? mod.y + r;
-          const wobble = (vnoise(x * 0.18, y * 0.18) - 0.5) * 4.2;
+          const wobble = (vnoise(x * 0.14, y * 0.14) - 0.5) * 6.5;
           const d = distToSegment(x, y, mod.x, mod.y, x2, y2) + wobble;
           if (d < r) {
-            const cut = (1 - d / r) * 0.42;
+            const cut = (1 - d / r) * 0.44;
             const prevLand = h >= 0.415;
             this.heightMap[idx] = Math.max(0.14, h - cut);
             this.fissureMap[idx] = 1;
@@ -381,9 +424,8 @@ export class DishTerrain {
           if (d < r) {
             const fall = 1 - d / r;
             const prevLand = h >= 0.415;
-            // Submerge coastal lowlands into shallow water permanently
-            if (h < 0.58) {
-              this.heightMap[idx] = Math.max(0.24, h - fall * 0.24);
+            if (h < 0.6) {
+              this.heightMap[idx] = Math.max(0.24, h - fall * 0.25);
               if (prevLand && this.heightMap[idx] < 0.415) changed += 1;
             }
           }
@@ -391,8 +433,8 @@ export class DishTerrain {
           const d = Math.hypot(x - mod.x, y - mod.y);
           if (d < r) {
             const distFromEdge = Math.hypot((x - WORLD_HALF) / WORLD_RADIUS, (y - WORLD_HALF) / WORLD_RADIUS);
-            if (distFromEdge < 0.91) {
-              const lift = (1 - d / r) * 0.34;
+            if (distFromEdge < 0.92) {
+              const lift = (1 - d / r) * 0.36;
               const prevWater = h < 0.415;
               this.heightMap[idx] = Math.min(0.76, h + lift);
               this.fissureMap[idx] = 0;
@@ -401,13 +443,13 @@ export class DishTerrain {
           }
         } else if (mod.kind === 'mycelium') {
           const d = Math.hypot(x - mod.x, y - mod.y);
-          if (d < r && h >= 0.41) {
+          if (d < r && h >= 0.415) {
             if (this.myceliumMap[idx] === 0) changed += 1;
             this.myceliumMap[idx] = 1;
           }
         } else if (mod.kind === 'scorch') {
           const d = Math.hypot(x - mod.x, y - mod.y);
-          if (d < r && h >= 0.41) {
+          if (d < r && h >= 0.415) {
             this.scorchMap[idx] = 1;
           }
         }
@@ -451,15 +493,17 @@ export class DishTerrain {
 
         const speck = ((x * 11 + y * 23) & 7) === 0;
         const dither = ((x + y) & 1) === 0;
+        const biome = BIOME_BY_INDEX[this.biomeMap[idx]] ?? 'plain';
 
-        if (h >= 0.43 && dist < 0.90) {
+        // Sample land points every 2nd tile to keep pool fast on 320x320 while covering all land
+        if (h >= 0.43 && dist < 0.91 && ((x & 1) === 0 && (y & 1) === 0)) {
           const fac = this.factionAt(x, y);
           this.factionLand[fac].push({ x, y });
-        } else if (h >= 0.375 && h < 0.405 && ((x + y) % 4 === 0)) {
+        } else if (h >= 0.375 && h < 0.405 && ((x + y) % 6 === 0)) {
           this.shorePoints.push({ x, y });
         }
 
-        const [nr, ng, nb] = this.paletteForMap(this.mapId, x, y, h, speck, dither, idx);
+        const [nr, ng, nb] = this.paletteForTile(this.mapId, x, y, h, biome, speck, dither, idx);
         dN[p] = nr;
         dN[p + 1] = ng;
         dN[p + 2] = nb;
@@ -488,7 +532,7 @@ export class DishTerrain {
         let rg = 18;
         let rb = 34;
         if (h < 0.36) {
-          const grid = x % 7 === 0 || y % 7 === 0;
+          const grid = x % 10 === 0 || y % 10 === 0;
           rr = grid ? 34 : 14;
           rg = 18;
           rb = grid ? 54 : 34;
@@ -506,18 +550,18 @@ export class DishTerrain {
         dR[p + 2] = rb;
         dR[p + 3] = 255;
 
-        // Frozen palette
+        // Frozen palette (strait ice bridge tint!)
         let ir = 148;
         let ig = 198;
         let ib = 228;
         if (h < 0.40) {
-          ir = dither ? 168 : 138;
-          ig = dither ? 222 : 196;
-          ib = dither ? 244 : 228;
+          ir = dither ? 172 : 140;
+          ig = dither ? 226 : 200;
+          ib = dither ? 248 : 232;
         } else {
-          ir = speck ? 228 : 206;
-          ig = speck ? 242 : 226;
-          ib = speck ? 252 : 240;
+          ir = Math.round(nr * 0.25 + (speck ? 186 : 168));
+          ig = Math.round(ng * 0.25 + (speck ? 196 : 182));
+          ib = Math.round(nb * 0.25 + (speck ? 204 : 194));
         }
         dI[p] = ir;
         dI[p + 1] = ig;
@@ -532,10 +576,10 @@ export class DishTerrain {
     cIce.putImageData(imgIce, 0, 0);
 
     const defaults: Record<FactionId, WorldPoint> = {
-      alpha: { x: WORLD_HALF - 30, y: WORLD_HALF - 30 },
-      beta: { x: WORLD_HALF + 30, y: WORLD_HALF - 26 },
-      gamma: { x: WORLD_HALF - 26, y: WORLD_HALF + 30 },
-      delta: { x: WORLD_HALF + 30, y: WORLD_HALF + 30 },
+      alpha: { x: WORLD_HALF - 56, y: WORLD_HALF - 56 },
+      beta: { x: WORLD_HALF + 56, y: WORLD_HALF - 48 },
+      gamma: { x: WORLD_HALF - 48, y: WORLD_HALF + 56 },
+      delta: { x: WORLD_HALF + 56, y: WORLD_HALF + 56 },
     };
     for (const fac of this.activeFactions) {
       const pool = this.factionLand[fac];
@@ -564,38 +608,41 @@ export class DishTerrain {
     }
   }
 
-  private populateDecor(): void {
-    const decorKind: DecorKind =
-      this.mapId === 'ring_atoll'
-        ? 'palm'
-        : this.mapId === 'volcanic_rift'
-          ? 'vent'
-          : this.mapId === 'glacier_shatter'
-            ? 'ice_crystal'
-            : this.mapId === 'fungal_network'
-              ? 'shroom'
-              : 'pine';
+  private decorKindForBiome(biome: BiomeId, r: number): DecorKind {
+    if (this.mapId === 'fungal_network' && r > 0.55) return 'shroom';
+    if (this.mapId === 'volcanic_rift' && biome === 'mountain' && r > 0.65) return 'vent';
+    if (biome === 'forest') return 'pine';
+    if (biome === 'mountain') return 'mountain_rock';
+    if (biome === 'desert') return r > 0.72 ? 'palm' : 'cactus';
+    if (biome === 'tundra') return 'ice_crystal';
+    // plain
+    return r > 0.62 ? 'pine' : 'wheat';
+  }
 
+  private populateDecor(): void {
     let seed = this.mapId.length * 1997 + this.mapId.charCodeAt(0) * 131;
     const rnd = (): number => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
     };
 
-    const perFaction = Math.max(8, Math.floor(34 / this.activeFactions.length));
+    const perFaction = Math.max(22, Math.floor(88 / this.activeFactions.length));
     for (const fac of this.activeFactions) {
       const pool = this.factionLand[fac];
       for (let i = 0; i < perFaction && pool.length > 0; i++) {
         const pt = pool[Math.floor(rnd() * pool.length)];
-        const tooClose = this.trees.some((t) => Math.hypot(t.x - pt.x, t.y - pt.y) < 10);
+        const b = this.biomeAt(pt.x, pt.y);
+        const minGap = b === 'forest' ? 11 : 16;
+        const tooClose = this.trees.some((t) => Math.hypot(t.x - pt.x, t.y - pt.y) < minGap);
         if (!tooClose) {
           this.trees.push({
             x: pt.x,
             y: pt.y,
             faction: fac,
+            biome: b,
             phase: rnd() * Math.PI * 2,
-            tall: rnd() > 0.45,
-            kind: decorKind,
+            tall: rnd() > 0.42,
+            kind: this.decorKindForBiome(b, rnd()),
           });
         }
       }
@@ -634,6 +681,13 @@ export class DishTerrain {
     return this.heightMap[iy * WORLD_SIZE + ix];
   }
 
+  biomeAt(wx: number, wy: number): BiomeId {
+    const ix = Math.round(wx);
+    const iy = Math.round(wy);
+    if (ix < 0 || ix >= WORLD_SIZE || iy < 0 || iy >= WORLD_SIZE) return 'plain';
+    return BIOME_BY_INDEX[this.biomeMap[iy * WORLD_SIZE + ix]] ?? 'plain';
+  }
+
   isMyceliumAt(wx: number, wy: number): boolean {
     const ix = Math.round(wx);
     const iy = Math.round(wy);
@@ -644,7 +698,7 @@ export class DishTerrain {
   landCoverageRatio(): number {
     let land = 0;
     let total = 0;
-    for (let i = 0; i < this.heightMap.length; i += 4) {
+    for (let i = 0; i < this.heightMap.length; i += 8) {
       if (this.heightMap[i] < 0) continue;
       total += 1;
       if (this.heightMap[i] >= 0.415) land += 1;
@@ -653,7 +707,7 @@ export class DishTerrain {
   }
 
   isInsideDish(wx: number, wy: number): boolean {
-    return Math.hypot(wx - WORLD_HALF, wy - WORLD_HALF) <= WORLD_RADIUS - 2;
+    return Math.hypot(wx - WORLD_HALF, wy - WORLD_HALF) <= WORLD_RADIUS - 3;
   }
 
   private pointNearSegment(px: number, py: number, a: WorldPoint, b: WorldPoint, radius: number): boolean {
@@ -667,7 +721,7 @@ export class DishTerrain {
     if (h >= 0.415) return true;
     if (bridgeBuilt) {
       for (const sp of this.bridges) {
-        if (this.pointNearSegment(wx, wy, sp.from, sp.to, 6.2)) return true;
+        if (this.pointNearSegment(wx, wy, sp.from, sp.to, 10.5)) return true;
       }
     }
     return false;

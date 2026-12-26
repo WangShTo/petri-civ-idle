@@ -870,6 +870,8 @@ export const ACHIEVEMENTS: AchievementConfig[] = [
   { id: 'rebel_uprising', branch: 'rivalry', title: '裂土称王', desc: '大一统帝国之后爆发叛军起义，天下再起风云。', isChallenge: true, parentId: 'world_unified', iconKey: 'rumor' },
   { id: 'decree_architect', branch: 'rivalry', title: '立宪传世', desc: '颁布 3 条情境文明诏令重塑世界秩序。', isChallenge: false, parentId: 'first_alliance', iconKey: 'blueprint' },
   { id: 'fate_weaver', branch: 'rivalry', title: '命运编织者', desc: '单局裁决 5 次重大历史事件或奇遇抉择。', isChallenge: false, parentId: 'decree_architect', iconKey: 'rumor' },
+  { id: 'biome_fusion', branch: 'rivalry', title: '文明合流', desc: '促成两个不同群系同盟融合双方优势，诞生混血强邦！', isChallenge: true, parentId: 'first_alliance', iconKey: 'versus' },
+  { id: 'cross_biome_spark', branch: 'mutate', title: '跨境碰撞', desc: '触发自然群系连锁事件，或空手将族人拖入异群系引发交融。', isChallenge: false, parentId: 'genesis_spark', iconKey: 'map' },
 
   // Branch 3: mutate (物种联动、地形灾变与防疫)
   { id: 'surgical_hand', branch: 'mutate', title: '精准神手', desc: '用神之抹除拦截入侵敌军、截断火线或隔离瘟疫。', isChallenge: false, parentId: 'genesis_spark', unlockDropperId: 'plague_mist', iconKey: 'fan' },

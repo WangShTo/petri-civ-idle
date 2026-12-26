@@ -30,6 +30,26 @@ export type MutationType =
 
 export type TechStage = 0 | 1 | 2 | 3; // 0:石器农耕 1:铁器城邦 2:蒸汽黑金 3:机械星海
 
+export type BiomeId = 'plain' | 'forest' | 'mountain' | 'desert' | 'tundra';
+
+export type ActiveDrawer = 'none' | 'miracles' | 'realm' | 'altar' | 'chronicle' | 'menu';
+
+export type InteractionMode = 'cast' | 'hand';
+
+export interface FactionFusionInfo {
+  withFaction: FactionId;
+  withBiome: BiomeId;
+  name: string;
+  icon: string;
+  traitBadge: string;
+  yearFormed: number;
+}
+
+export type InspectTarget =
+  | { kind: 'faction'; faction: FactionId }
+  | { kind: 'citizen'; citizenId: string }
+  | null;
+
 export type DiplomacyState = 'neutral' | 'trade' | 'allied' | 'war';
 
 export type BuildingType =
@@ -148,7 +168,9 @@ export type AchievementId =
   | 'fate_weaver'
   | 'relic_seeker'
   | 'six_epics'
-  | 'first_ending';
+  | 'first_ending'
+  | 'biome_fusion'
+  | 'cross_biome_spark';
 
 export type AchievementBranch = 'evolve' | 'rivalry' | 'mutate' | 'rebel';
 
@@ -230,7 +252,15 @@ export type DishEventId =
   | 'diplo_prophet_omen'
   | 'diplo_harvest_feast'
   | 'diplo_war_memorial'
-  | 'diplo_sky_crack_whisper';
+  | 'diplo_sky_crack_whisper'
+  // Natural Biome & Cross-Biome Linkage + Alliance Fusion Events
+  | 'biome_forest_wildfire_spread'
+  | 'biome_mountain_meltwater'
+  | 'biome_desert_sandstorm_oil'
+  | 'biome_tundra_ice_bridge'
+  | 'biome_plain_locust_plague'
+  | 'biome_drag_culture_clash'
+  | 'diplo_alliance_fusion';
 
 export type GamePhase = 'menu' | 'running' | 'filter' | 'ending';
 
@@ -762,7 +792,12 @@ export interface DishSlotState {
   factionTech: Record<FactionId, TechStage>;
   factionTechXp: Record<FactionId, number>;
   factionMorale: Record<FactionId, number>; // 0..100
+  factionBiomes: Record<FactionId, BiomeId>;
+  factionFusions: Partial<Record<FactionId, FactionFusionInfo>>;
   relations: Record<string, DiplomacyState>;
+  allianceTrust: Record<string, number>; // 0..100 trust for alliance fusion
+  biomeEventCooldown: number;
+  iceStraitTimer: number;
   unifiedBy: FactionId | null;
   unifiedYears: number;
   rebelFaction: FactionId | null;
@@ -860,7 +895,10 @@ export interface GameState {
   factionAlive: Record<FactionId, boolean>;
   factionTerritory: Record<FactionId, FactionId>;
   factionTech: Record<FactionId, TechStage>;
+  factionBiomes: Record<FactionId, BiomeId>;
+  factionFusions: Partial<Record<FactionId, FactionFusionInfo>>;
   relations: Record<string, DiplomacyState>;
+  iceStraitTimer: number;
   unifiedBy: FactionId | null;
   rebelFaction: FactionId | null;
   celebrationTimer: number;
@@ -933,8 +971,16 @@ export interface GameState {
   activeLaws: LawId[];
   pendingLawChoices: LawId[];
 
-  // Interactive 5-step onboarding
+  // Interactive 5-step onboarding & v7.0 Lightracer-inspired minimalist UI state
   tutorialStep: number; // 0 = off, 1..5 = hands-on interactive guided steps
+  activeDrawer: ActiveDrawer;
+  realmDrawerTab: 'biomes' | 'worlds';
+  chronicleDrawerTab: 'log' | 'ach' | 'endings';
+  interactionMode: InteractionMode;
+  inspectTarget: InspectTarget;
+  camX: number; // world coordinates camera center
+  camY: number;
+  camZoom: number; // 1.0 (full circular dish) .. 2.6 (close-up pixel detail)
   guideModalOpen: boolean;
   achModalOpen: boolean;
   upgradeModalOpen: boolean;

@@ -1,5 +1,6 @@
 import type {
   CanvasSurface,
+  PinchHandler,
   PlatformAdapter,
   PointerData,
   PointerHandler,
@@ -8,6 +9,7 @@ import type {
   SafeAreaInsets,
   Size,
   ViewportMetrics,
+  WheelHandler,
 } from './adapter';
 
 interface PointerTrack {
@@ -40,7 +42,10 @@ export class WebPlatformAdapter implements PlatformAdapter {
   private readonly downHandlers = new Set<PointerHandler>();
   private readonly moveHandlers = new Set<PointerHandler>();
   private readonly upHandlers = new Set<PointerHandler>();
+  private readonly wheelHandlers = new Set<WheelHandler>();
+  private readonly pinchHandlers = new Set<PinchHandler>();
   private readonly resizeHandlers = new Set<ResizeHandler>();
+  private lastPinchDist = 0;
   private disposed = false;
 
   private readonly handleWindowResize = (): void => {
@@ -65,6 +70,10 @@ export class WebPlatformAdapter implements PlatformAdapter {
       this.canvas.setPointerCapture(event.pointerId);
     } catch {
       // 某些浏览器或合成事件不支持指针捕获，忽略即可。
+    }
+    if (this.activeDownPointers().length >= 2) {
+      this.lastPinchDist = this.measurePinchDist();
+      return;
     }
     this.emitPointer(this.downHandlers, event.pointerId, track);
   };
@@ -92,6 +101,18 @@ export class WebPlatformAdapter implements PlatformAdapter {
     existing.prevY = existing.y;
     existing.x = pos.x;
     existing.y = pos.y;
+    const active = this.activeDownPointers();
+    if (active.length >= 2) {
+      const dist = this.measurePinchDist();
+      if (this.lastPinchDist > 8 && dist > 8) {
+        const factor = dist / this.lastPinchDist;
+        const cx = (active[0].x + active[1].x) * 0.5;
+        const cy = (active[0].y + active[1].y) * 0.5;
+        this.pinchHandlers.forEach((h) => h(factor, cx, cy));
+      }
+      this.lastPinchDist = dist;
+      return;
+    }
     this.emitPointer(this.moveHandlers, event.pointerId, existing);
   };
 
@@ -108,7 +129,31 @@ export class WebPlatformAdapter implements PlatformAdapter {
     track.down = false;
     this.emitPointer(this.upHandlers, event.pointerId, track);
     this.pointers.delete(event.pointerId);
+    if (this.activeDownPointers().length < 2) {
+      this.lastPinchDist = 0;
+    }
   };
+
+  private readonly handleWheel = (event: WheelEvent): void => {
+    const pos = this.clientToLogical(event.clientX, event.clientY);
+    if (!pos) return;
+    event.preventDefault();
+    this.wheelHandlers.forEach((h) => h(event.deltaY, pos.x, pos.y));
+  };
+
+  private activeDownPointers(): PointerTrack[] {
+    const out: PointerTrack[] = [];
+    this.pointers.forEach((t) => {
+      if (t.down) out.push(t);
+    });
+    return out;
+  }
+
+  private measurePinchDist(): number {
+    const a = this.activeDownPointers();
+    if (a.length < 2) return 0;
+    return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+  }
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -117,6 +162,7 @@ export class WebPlatformAdapter implements PlatformAdapter {
     window.addEventListener('orientationchange', this.handleWindowResize);
     window.visualViewport?.addEventListener('resize', this.handleWindowResize);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointercancel', this.handlePointerUp);
@@ -173,6 +219,20 @@ export class WebPlatformAdapter implements PlatformAdapter {
     };
   }
 
+  onWheel(handler: WheelHandler): () => void {
+    this.wheelHandlers.add(handler);
+    return () => {
+      this.wheelHandlers.delete(handler);
+    };
+  }
+
+  onPinch(handler: PinchHandler): () => void {
+    this.pinchHandlers.add(handler);
+    return () => {
+      this.pinchHandlers.delete(handler);
+    };
+  }
+
   onResize(handler: ResizeHandler): () => void {
     this.resizeHandlers.add(handler);
     return () => {
@@ -222,6 +282,7 @@ export class WebPlatformAdapter implements PlatformAdapter {
     window.removeEventListener('orientationchange', this.handleWindowResize);
     window.visualViewport?.removeEventListener('resize', this.handleWindowResize);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.removeEventListener('wheel', this.handleWheel);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
     window.removeEventListener('pointercancel', this.handlePointerUp);
@@ -229,6 +290,8 @@ export class WebPlatformAdapter implements PlatformAdapter {
     this.downHandlers.clear();
     this.moveHandlers.clear();
     this.upHandlers.clear();
+    this.wheelHandlers.clear();
+    this.pinchHandlers.clear();
     this.resizeHandlers.clear();
   }
 

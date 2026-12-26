@@ -1,5 +1,6 @@
+import { BIOMES, getFactionBiomeStats } from './biomes';
 import { ERAS, MAP_BY_ID, TECH_STAGE_NAMES } from './config';
-import { pickCitizenLine, pickContextLine } from './dialogue';
+import { pickCitizenLine } from './dialogue';
 import {
   countAlliances,
   evaluateEraGoals,
@@ -11,6 +12,7 @@ import {
   getTotalFood,
   pickCrisisEventIfUrgent,
   pushChronicleEntry,
+  relationKey,
   rollLegendIdentity,
   setRelation,
 } from './ecosystem';
@@ -112,9 +114,9 @@ export interface SimHost {
 }
 
 export function spawnFireSpot(host: SimHost, d: DishSlotState, ter: DishTerrain, x: number, y: number): void {
-  if (d.fires.length >= 16) return;
+  if (d.fires.length >= 18) return;
   if (!ter.isWalkable(x, y, false, false)) return;
-  if (d.fires.some((f) => Math.hypot(f.x - x, f.y - y) < 8)) return;
+  if (d.fires.some((f) => Math.hypot(f.x - x, f.y - y) < 13)) return;
   d.fires.push({
     id: host.nextId('fire'),
     x,
@@ -123,7 +125,7 @@ export function spawnFireSpot(host: SimHost, d: DishSlotState, ter: DishTerrain,
     life: 16 + Math.random() * 9,
     spreadCooldown: 4.5 + Math.random() * 3.5,
   });
-  host.applyTerrainModIn(d, ter, { kind: 'scorch', x, y, radius: 5 });
+  host.applyTerrainModIn(d, ter, { kind: 'scorch', x, y, radius: 8 });
 }
 
 export function launchCrossFactionBoat(host: SimHost, d: DishSlotState, ter: DishTerrain, isTrade: boolean): void {
@@ -169,6 +171,8 @@ export function tickDishSimulation(
   if (d.chillTimer > 0) d.chillTimer = Math.max(0, d.chillTimer - simDt);
   if (d.pieTimer > 0) d.pieTimer = Math.max(0, d.pieTimer - simDt);
   if (d.floodTimer > 0) d.floodTimer = Math.max(0, d.floodTimer - simDt);
+  if (d.iceStraitTimer > 0) d.iceStraitTimer = Math.max(0, d.iceStraitTimer - simDt);
+  if (d.biomeEventCooldown > 0) d.biomeEventCooldown = Math.max(0, d.biomeEventCooldown - realDt);
   if (d.celebrationTimer > 0) d.celebrationTimer = Math.max(0, d.celebrationTimer - simDt);
   if (d.mourningTimer > 0) d.mourningTimer = Math.max(0, d.mourningTimer - simDt);
   if (d.comboBanner) {
@@ -225,7 +229,7 @@ export function tickDishSimulation(
       const living = ter.activeFactions.filter((f) => d.factionAlive[f]);
       const p1 = q.primaryFaction ?? living[0] ?? 'alpha';
       const p2 = q.secondaryFaction ?? living.find((f) => f !== p1) ?? 'beta';
-      const view = resolveEventView(q.eventId, d.mapId, p1, p2);
+      const view = resolveEventView(q.eventId, d.mapId, p1, p2, d.factionBiomes);
       d.pendingEventBanner = {
         eventId: q.eventId,
         title: view.title,
@@ -364,9 +368,9 @@ export function tickDishSimulation(
     tickNaturalDisasters(host, d, ter, isFocused);
   }
 
-  // Ambient speech bubbles
+  // Ambient concise biome-flavored speech bubbles (max 3 on screen)
   d.chatterTick += simDt;
-  if (d.chatterTick >= 4.2 && isFocused && d.citizens.length > 0 && d.speechBubbles.length < 2) {
+  if (d.chatterTick >= 4.4 && isFocused && d.citizens.length > 0 && d.speechBubbles.length < 3) {
     d.chatterTick = 0;
     const c = d.citizens[Math.floor(Math.random() * d.citizens.length)];
     const line = pickCitizenLine(c.mutation, c.state, {
@@ -374,8 +378,9 @@ export function tickDishSimulation(
       infected: c.infected > 0,
       heroName: c.legendName,
       tech: d.factionTech[c.faction],
+      biome: d.factionBiomes[c.faction],
     });
-    host.addSpeechBubbleIn(d, c.x, c.y - 7, line, c.infected > 0 || c.state === 'riot' || c.state === 'fight');
+    host.addSpeechBubbleIn(d, c.x, c.y - 10, line, c.infected > 0 || c.state === 'riot' || c.state === 'fight');
   }
 
   // Floating mystery relic drops
@@ -579,38 +584,39 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
     c.timer -= simDt;
     if (c.attackCooldown > 0) c.attackCooldown -= simDt;
 
-    // 1. Species-specific passive traits (deep mechanical differentiation!)
+    // 1. Species & Biome passive traits (deep mechanical differentiation!)
+    const bioStats = getFactionBiomeStats(d, c.faction);
     if (c.mutation === 'mutant') {
       // Regenerates HP & slowly spreads luminous mycelium + converts mortal farms!
       c.hp = Math.min(c.maxHp, c.hp + simDt * 3.0);
       if (Math.random() < simDt * 0.09 && !ter.isMyceliumAt(c.x, c.y)) {
-        host.applyTerrainModIn(d, ter, { kind: 'mycelium', x: c.x, y: c.y, radius: 5 });
+        host.applyTerrainModIn(d, ter, { kind: 'mycelium', x: c.x, y: c.y, radius: 9 });
       }
-      const nearFarm = d.buildings.find((b) => b.type === 'farm' && Math.hypot(b.x - c.x, b.y - c.y) < 10);
+      const nearFarm = d.buildings.find((b) => b.type === 'farm' && Math.hypot(b.x - c.x, b.y - c.y) < 16);
       if (nearFarm && Math.random() < simDt * 0.08) {
         nearFarm.type = 'spore_hive';
         d.radiation = Math.min(100, d.radiation + 5);
-        if (isFocused) host.addFloatingTextIn(d, nearFarm.x, nearFarm.y - 6, '🍄 农田菌化!', '#c084fc');
+        if (isFocused) host.addFloatingTextIn(d, nearFarm.x, nearFarm.y - 8, '🍄菌化!', '#c084fc');
       }
     } else if (c.mutation === 'cyborg') {
       // Auto-repairs nearby damaged friendly buildings & builds defense turrets!
-      const damaged = d.buildings.find((b) => b.faction === c.faction && b.hp < b.maxHp && Math.hypot(b.x - c.x, b.y - c.y) < 22);
+      const damaged = d.buildings.find((b) => b.faction === c.faction && b.hp < b.maxHp && Math.hypot(b.x - c.x, b.y - c.y) < 34);
       if (damaged) {
         damaged.hp = Math.min(damaged.maxHp, damaged.hp + simDt * 14);
         if (Math.random() < simDt * 2) host.spawnBurstIn(d, damaged.x, damaged.y, '#38bdf8', 1, 'spark');
       }
     } else if (c.mutation === 'frostborn') {
-      if (d.temperature >= 38 && !host.hasLaw('volcanic_obsidian_forge')) {
+      if (d.temperature >= 38 && !host.hasLaw('volcanic_obsidian_forge') && !bioStats.heatImmune) {
         c.hp -= simDt * 4.2;
       }
     } else if (c.mutation === 'ghost') {
       // Ghost fear aura: frightens nearby enemy mortals!
       for (const other of d.citizens) {
         if (other.faction !== c.faction && other.mutation !== 'ghost' && other.mutation !== 'cyborg') {
-          if (Math.hypot(other.x - c.x, other.y - c.y) < 16 && Math.random() < simDt * 0.8) {
+          if (Math.hypot(other.x - c.x, other.y - c.y) < 26 && Math.random() < simDt * 0.8) {
             other.state = 'flee';
-            other.targetX = other.x + (other.x - c.x) * 1.4;
-            other.targetY = other.y + (other.y - c.y) * 1.4;
+            other.targetX = other.x + (other.x - c.x) * 1.5;
+            other.targetY = other.y + (other.y - c.y) * 1.5;
           }
         }
       }
@@ -676,9 +682,9 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
     }
 
     // 4. Fire burn hazard
-    const nearFire = d.fires.find((f) => Math.hypot(f.x - c.x, f.y - c.y) < 8);
+    const nearFire = d.fires.find((f) => Math.hypot(f.x - c.x, f.y - c.y) < 13);
     if (nearFire) {
-      c.hp -= simDt * 9;
+      c.hp -= simDt * (bioStats.heatImmune ? 3.5 : 9);
       c.state = 'flee';
       if (c.hp <= 0) {
         host.killCitizenIn(d, c, 'fire');
@@ -687,7 +693,7 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
     }
 
     // 5. Extreme cold / heat hazard
-    if (d.temperature <= -16 && c.mutation !== 'frostborn' && c.mutation !== 'ghost' && c.mutation !== 'cyborg') {
+    if (d.temperature <= -16 && !bioStats.coldImmune && c.mutation !== 'frostborn' && c.mutation !== 'ghost' && c.mutation !== 'cyborg') {
       c.hp -= simDt * 2.2;
       if (c.hp <= 0) {
         host.killCitizenIn(d, c, 'frost');
@@ -699,8 +705,12 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
     const enemy = findHostileTarget(d, c, aliveFactions);
     if (enemy) {
       const dist = Math.hypot(enemy.x - c.x, enemy.y - c.y);
-      const isRanged = c.mutation === 'cyborg' || d.factionTech[c.faction] >= 2 || (c.role === 'soldier' && d.factionTech[c.faction] >= 1);
-      const engageDist = isRanged ? 24 : 9.5;
+      const isRanged =
+        c.mutation === 'cyborg' ||
+        d.factionTech[c.faction] >= 2 ||
+        bioStats.rangedPref ||
+        (c.role === 'soldier' && d.factionTech[c.faction] >= 1);
+      const engageDist = isRanged ? 38 : 14;
       c.state = 'fight';
       if (c.carry === 'none') {
         c.carry = c.legendName ? 'banner' : d.factionTech[c.faction] >= 2 ? 'rifle' : 'spear';
@@ -710,7 +720,7 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
 
       if (dist <= engageDist && c.attackCooldown <= 0) {
         c.attackCooldown = isRanged ? 1.25 : 0.95;
-        let dmg = 14 + d.factionTech[c.faction] * 7;
+        let dmg = (14 + d.factionTech[c.faction] * 7) * bioStats.combatMult;
         if (c.role === 'soldier' || c.role === 'rebel') dmg += 8;
         if (c.legendName) dmg *= 1.65 + (host.state.metaUpgrades.meta_legend || 0) * 0.25;
         if (c.mutation === 'cyborg') dmg += 14;
@@ -718,17 +728,18 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
         if (host.hasLaw('crisis_war_conscription')) dmg *= 1.38;
 
         enemy.hp -= dmg;
-        if (isRanged && dist > 9) {
+        if (isRanged && dist > 13) {
+          const fireArrow = bioStats.fusion?.name === '燃沙游骑';
           d.projectiles.push({
             id: host.nextId('prj'),
             fromX: c.x,
-            fromY: c.y - 3,
+            fromY: c.y - 4,
             toX: enemy.x,
-            toY: enemy.y - 2,
+            toY: enemy.y - 3,
             progress: 0,
             speed: c.mutation === 'cyborg' ? 4.4 : 2.9,
             kind: c.mutation === 'cyborg' ? 'laser' : d.factionTech[c.faction] >= 2 ? 'cannon' : 'arrow',
-            color: c.mutation === 'cyborg' ? '#38bdf8' : d.factionTech[c.faction] >= 2 ? '#fb923c' : '#fef08a',
+            color: c.mutation === 'cyborg' ? '#38bdf8' : fireArrow ? '#f97316' : d.factionTech[c.faction] >= 2 ? '#fb923c' : '#fef08a',
           });
         } else {
           // Crisp visible curved slash arc + steel sparks!
@@ -766,14 +777,14 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
       pickNextCitizenGoal(host, d, ter, c, frozenSea);
     }
 
-    // 8. Move toward target
+    // 8. Move toward target (scaled cleanly for 320x320 expanded world + biome speed!)
     const dx = c.targetX - c.x;
     const dy = c.targetY - c.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > 1.8) {
-      let spd = c.speed;
-      if (c.mutation === 'frostborn' && (d.temperature <= 6 || d.season === 'winter')) spd *= 1.75;
-      if (c.state === 'fight' || c.state === 'flee' || c.state === 'riot') spd *= 1.3;
+    if (dist > 2.4) {
+      let spd = c.speed * 1.48 * bioStats.speedMult;
+      if (c.mutation === 'frostborn' && (d.temperature <= 6 || d.season === 'winter')) spd *= 1.65;
+      if (c.state === 'fight' || c.state === 'flee' || c.state === 'riot') spd *= 1.28;
       if (c.hunger >= 75) spd *= 0.62;
       if (d.overdriveTimer > 0) spd *= 1.35;
 
@@ -794,10 +805,10 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
       // Complete harvest trip -> add food + workDone!
       const seasonMult = d.season === 'winter' ? 0.35 : d.season === 'spring' ? 1.35 : d.season === 'autumn' ? 1.2 : 1;
       const metaMult = 1 + (host.state.metaUpgrades.meta_granary || 0) * 0.15;
-      const foodGain = 1.9 * seasonMult * metaMult;
+      const foodGain = 1.9 * seasonMult * metaMult * bioStats.foodMult;
       d.factionFood[c.faction] = Math.min(180, d.factionFood[c.faction] + foodGain);
       c.workDone += 1;
-      d.factionTechXp[c.faction] += 1.2;
+      d.factionTechXp[c.faction] += 1.2 * bioStats.techMult;
       c.carry = 'grain';
       c.timer = 0;
       maybePromoteLegend(host, d, c);
@@ -808,17 +819,17 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
       const facHuts = facBlds.filter((b) => b.type === 'hut').length;
       const facTowers = facBlds.filter((b) => b.type === 'watchtower').length;
       const facPop = d.citizens.filter((x) => x.faction === c.faction).length;
-      const tooClose = d.buildings.some((b) => Math.hypot(b.x - c.x, b.y - c.y) < 11);
+      const tooClose = d.buildings.some((b) => Math.hypot(b.x - c.x, b.y - c.y) < 17);
       if (!tooClose && ter.isWalkable(c.x, c.y, false, false)) {
         if (facFarms < Math.max(2, Math.floor(facPop / 3))) {
           host.spawnBuildingIn(d, 'farm', c.faction, c.x, c.y);
         } else if (facHuts < Math.max(2, Math.floor(facPop / 3.5))) {
           host.spawnBuildingIn(d, 'hut', c.faction, c.x, c.y);
-        } else if (facTowers < 2 && (d.factionTech[c.faction] >= 1 || d.activeWar)) {
+        } else if (facTowers < 2 && (d.factionTech[c.faction] >= 1 || d.activeWar || bioStats.biome === 'mountain' || bioStats.biome === 'forest')) {
           host.spawnBuildingIn(d, 'watchtower', c.faction, c.x, c.y);
         }
         c.workDone += 2;
-        d.factionTechXp[c.faction] += 3.5;
+        d.factionTechXp[c.faction] += 3.5 * bioStats.techMult;
         maybePromoteLegend(host, d, c);
       }
       c.carry = 'none';
@@ -830,18 +841,18 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
           b.faction !== c.faction &&
           b.type !== 'tomb' &&
           getRelation(d, c.faction, b.faction) === 'war' &&
-          Math.hypot(b.x - c.x, b.y - c.y) < 12,
+          Math.hypot(b.x - c.x, b.y - c.y) < 18,
       );
       if (enemyBld && c.attackCooldown <= 0) {
         c.attackCooldown = 1.2;
-        enemyBld.hp -= 20;
+        enemyBld.hp -= 20 * bioStats.combatMult;
         host.spawnBurstIn(d, enemyBld.x, enemyBld.y, '#f97316', 5, 'smoke');
         if (enemyBld.hp <= 0) {
           const bIdx = d.buildings.indexOf(enemyBld);
           if (bIdx >= 0) d.buildings.splice(bIdx, 1);
           host.state.stats.buildingsLost += 1;
           spawnFireSpot(host, d, ter, enemyBld.x, enemyBld.y);
-          if (isFocused) host.addFloatingTextIn(d, enemyBld.x, enemyBld.y - 6, '城毁起火!', '#fb7185');
+          if (isFocused) host.addFloatingTextIn(d, enemyBld.x, enemyBld.y - 8, '🔥城毁!', '#fb7185');
         }
       }
     }
@@ -850,7 +861,7 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
 
 function findHostileTarget(d: DishSlotState, c: Citizen, _alive: FactionId[]): Citizen | null {
   let best: Citizen | null = null;
-  let bestD = 34;
+  let bestD = 54;
   for (const o of d.citizens) {
     if (o === c || o.heldByGod) continue;
     const hostile =
@@ -1070,13 +1081,14 @@ function tickEconomyAndSociety(host: SimHost, d: DishSlotState, ter: DishTerrain
       }
     }
 
-    // 2. Farm food output
+    // 2. Farm food output (biome-boosted!)
+    const bioStats = getFactionBiomeStats(d, fac);
     const facFarms = d.buildings.filter((b) => b.faction === fac && b.type === 'farm').length;
     const seasonFoodMult =
       d.season === 'winter' ? 0.22 : d.season === 'summer' && d.temperature >= 40 ? 0.55 : d.season === 'spring' ? 1.35 : 1.0;
     const floodMult = d.floodTimer > 0 ? 0.25 : 1;
     const lawFoodMult = (host.hasLaw('crisis_open_granaries') ? 1.35 : 1) * (host.hasLaw('route_aurora_festival') && d.weather === 'aurora' ? 1.5 : 1);
-    const farmYield = facFarms * 0.72 * seasonFoodMult * floodMult * lawFoodMult * (1 + granaryLv * 0.15);
+    const farmYield = facFarms * 0.72 * seasonFoodMult * floodMult * lawFoodMult * bioStats.foodMult * (1 + granaryLv * 0.15);
     const capFood = 115 + granaryLv * 22;
     d.factionFood[fac] = Math.min(capFood, d.factionFood[fac] + farmYield);
 
@@ -1109,11 +1121,12 @@ function tickEconomyAndSociety(host: SimHost, d: DishSlotState, ter: DishTerrain
       host.spawnCitizenIn(d, ter, 'primitive', fac, pt.x, pt.y, 'villager');
     }
 
-    // 4. Organic Tech Progression (Stone -> Iron -> Steam -> Mech)!
+    // 4. Organic Tech Progression (Stone -> Iron -> Steam -> Mech, scaled by Biome!)
     const facRefs = d.buildings.filter((b) => b.faction === fac && (b.type === 'refinery' || b.type === 'cyber_spire')).length;
     const facTechRate =
       (0.55 + members.length * 0.09 + facRefs * 0.65) *
-      (d.mapId === 'volcanic_rift' ? 1.28 : 1) *
+      bioStats.techMult *
+      (d.mapId === 'volcanic_rift' ? 1.25 : 1) *
       (host.hasLaw('route_steam_revolution') ? 1.55 : 1) *
       (host.hasLaw('volcanic_obsidian_forge') ? 1.4 : 1);
     host.advanceFactionTech(d, fac, facTechRate);
@@ -1138,7 +1151,7 @@ function tickEconomyAndSociety(host: SimHost, d: DishSlotState, ter: DishTerrain
       (c) =>
         c.faction !== b.faction &&
         getRelation(d, b.faction, c.faction) === 'war' &&
-        Math.hypot(c.x - b.x, c.y - b.y) < 34,
+        Math.hypot(c.x - b.x, c.y - b.y) < 56,
     );
     if (enemy) {
       enemy.hp -= b.type === 'turret' ? 28 : 18;
@@ -1257,6 +1270,41 @@ function tickWarAndDiplomacy(host: SimHost, d: DishSlotState, ter: DishTerrain, 
     }
   }
 
+  // 2.5 Alliance Trust -> Trigger 【文明合流 · 优势融合】 between distinct-biome allies!
+  if (living.length >= 2) {
+    for (let i = 0; i < living.length; i++) {
+      for (let j = i + 1; j < living.length; j++) {
+        const a = living[i];
+        const b = living[j];
+        if (getRelation(d, a, b) !== 'allied') continue;
+        if (d.factionFusions[a] || d.factionFusions[b]) continue;
+        const k = relationKey(a, b);
+        d.allianceTrust[k] = Math.min(100, (d.allianceTrust[k] ?? 0) + 4.2);
+        if (
+          d.allianceTrust[k] >= 46 &&
+          isFocused &&
+          host.state.tutorialStep === 0 &&
+          !d.activeEvent &&
+          !d.pendingEventBanner
+        ) {
+          d.allianceTrust[k] = 20;
+          const view = resolveEventView('diplo_alliance_fusion', d.mapId, a, b, d.factionBiomes);
+          d.pendingEventBanner = {
+            eventId: 'diplo_alliance_fusion',
+            title: view.title,
+            summary: '同盟深厚·融合双群系优势',
+            primaryFaction: a,
+            secondaryFaction: b,
+            timeLeft: 34,
+            maxTime: 34,
+            urgent: true,
+          };
+          d.lastRealEventSec = 0;
+        }
+      }
+    }
+  }
+
   // 3. Active war progression & conclusion
   if (d.activeWar) {
     const w = d.activeWar;
@@ -1301,13 +1349,25 @@ function tickWarAndDiplomacy(host: SimHost, d: DishSlotState, ter: DishTerrain, 
       d.activeWar = null;
       host.recordDisasterSurvived(d);
     }
-  } else if (living.length >= 2 && d.timeSec >= 24 && Math.random() < 0.025 + (d.schism > 45 ? 0.04 : 0)) {
-    // Natural territorial border friction war between non-allies
+  } else if (living.length >= 2 && d.timeSec >= 24) {
+    // Biome aggression-weighted border war! Mountain (0.82) & Desert (0.68) war much more often than Plain (0.25)
     const a = living[Math.floor(Math.random() * living.length)];
-    const rivals = living.filter((x) => x !== a && getRelation(d, a, x) !== 'allied');
-    if (rivals.length > 0) {
-      const b = rivals[Math.floor(Math.random() * rivals.length)];
-      host.startWarIn(d, a, b, d.season === 'autumn' ? '秋后争霸夺田' : '边境摩擦开战');
+    const aBio = getFactionBiomeStats(d, a);
+    const warChance = (0.015 + aBio.aggression * 0.045) + (d.schism > 45 ? 0.035 : 0);
+    if (Math.random() < warChance) {
+      const rivals = living.filter((x) => x !== a && getRelation(d, a, x) !== 'allied');
+      if (rivals.length > 0) {
+        const b = rivals[Math.floor(Math.random() * rivals.length)];
+        const reason =
+          aBio.biome === 'mountain'
+            ? '高山铁军南下掠地'
+            : aBio.biome === 'desert'
+              ? '荒漠游骑突袭绿洲'
+              : aBio.biome === 'tundra'
+                ? '极地寒潮破冰出征'
+                : '边境摩擦开战';
+        host.startWarIn(d, a, b, reason);
+      }
     }
   }
 }
@@ -1315,11 +1375,59 @@ function tickWarAndDiplomacy(host: SimHost, d: DishSlotState, ter: DishTerrain, 
 function tickNaturalDisasters(host: SimHost, d: DishSlotState, ter: DishTerrain, isFocused: boolean): void {
   if (host.state.tutorialStep > 0) return;
 
+  // Natural Biome-Driven Cross-Biome Events!
+  const living = ter.activeFactions.filter((f) => d.factionAlive[f]);
+  if (isFocused && d.biomeEventCooldown <= 0 && !d.activeEvent && !d.pendingEventBanner && living.length >= 2 && d.timeSec > 28 && Math.random() < 0.24) {
+    const byBiome = (b: DishSlotState['factionBiomes'][FactionId]): FactionId | undefined =>
+      living.find((f) => d.factionBiomes[f] === b);
+    const forestFac = byBiome('forest');
+    const plainFac = byBiome('plain');
+    const mtnFac = byBiome('mountain');
+    const desertFac = byBiome('desert');
+    const tundraFac = byBiome('tundra');
+
+    let pickedEvent: { id: DishEventId; p1: FactionId; p2: FactionId; summary: string } | null = null;
+    if (forestFac && d.temperature >= 26 && !d.seenEvents.includes('biome_forest_wildfire_spread')) {
+      const target = plainFac ?? living.find((f) => f !== forestFac)!;
+      const pt = ter.pickPointInFaction(forestFac);
+      spawnFireSpot(host, d, ter, pt.x, pt.y);
+      pickedEvent = { id: 'biome_forest_wildfire_spread', p1: forestFac, p2: target, summary: '密林山火向邻邦蔓延' };
+    } else if (mtnFac && (d.season === 'spring' || Math.random() < 0.4) && !d.seenEvents.includes('biome_mountain_meltwater')) {
+      const target = plainFac ?? living.find((f) => f !== mtnFac)!;
+      pickedEvent = { id: 'biome_mountain_meltwater', p1: mtnFac, p2: target, summary: '高山融雪奔涌入下游' };
+    } else if (desertFac && !d.seenEvents.includes('biome_desert_sandstorm_oil')) {
+      const target = living.find((f) => f !== desertFac)!;
+      pickedEvent = { id: 'biome_desert_sandstorm_oil', p1: desertFac, p2: target, summary: '沙暴裸露地下黑金油层' };
+    } else if (tundraFac && (d.season === 'winter' || d.temperature <= 12) && !d.seenEvents.includes('biome_tundra_ice_bridge')) {
+      const target = living.find((f) => f !== tundraFac)!;
+      pickedEvent = { id: 'biome_tundra_ice_bridge', p1: tundraFac, p2: target, summary: '寒潮冻封海峡成坦途' };
+    } else if (plainFac && !d.seenEvents.includes('biome_plain_locust_plague')) {
+      const target = forestFac ?? living.find((f) => f !== plainFac)!;
+      pickedEvent = { id: 'biome_plain_locust_plague', p1: plainFac, p2: target, summary: '平原农田突发蝗群过境' };
+    }
+
+    if (pickedEvent) {
+      const view = resolveEventView(pickedEvent.id, d.mapId, pickedEvent.p1, pickedEvent.p2, d.factionBiomes);
+      d.pendingEventBanner = {
+        eventId: pickedEvent.id,
+        title: view.title,
+        summary: pickedEvent.summary,
+        primaryFaction: pickedEvent.p1,
+        secondaryFaction: pickedEvent.p2,
+        timeLeft: 32,
+        maxTime: 32,
+        urgent: true,
+      };
+      d.biomeEventCooldown = 55;
+      d.lastRealEventSec = 0;
+    }
+  }
+
   // Natural wildfire in hot summer or volcanic map
   if (d.temperature >= 36 && d.fires.length === 0 && Math.random() < (d.mapId === 'volcanic_rift' ? 0.24 : 0.14)) {
     const pt = ter.pickRandomPlayablePoint();
     spawnFireSpot(host, d, ter, pt.x, pt.y);
-    pushChronicleEntry(d, '🔥 酷热天干，荒野燃起蔓延山火！', 'danger');
+    pushChronicleEntry(d, `🔥 ${BIOMES[ter.biomeAt(pt.x, pt.y)].shortName}酷热干裂，燃起山火！`, 'danger');
   }
 
   // Natural plague when smog/overcrowding high
@@ -1353,7 +1461,7 @@ function dispatchNextEventBanner(host: SimHost, d: DishSlotState, ter: DishTerra
   // 1. Live crisis event first if urgent
   const crisis = pickCrisisEventIfUrgent(d, ter);
   if (crisis && (!d.seenEvents.includes(crisis.eventId) || Math.random() < 0.45)) {
-    const view = resolveEventView(crisis.eventId, d.mapId, crisis.primary, crisis.secondary);
+    const view = resolveEventView(crisis.eventId, d.mapId, crisis.primary, crisis.secondary, d.factionBiomes);
     d.pendingEventBanner = {
       eventId: crisis.eventId,
       title: view.title,
@@ -1385,7 +1493,7 @@ function dispatchNextEventBanner(host: SimHost, d: DishSlotState, ter: DishTerra
   const unseen = candidates.filter((id) => !d.seenEvents.includes(id));
   const pool = unseen.length > 0 ? unseen : candidates;
   const picked = pool[Math.floor(Math.random() * pool.length)];
-  const view = resolveEventView(picked, d.mapId, f1, f2);
+  const view = resolveEventView(picked, d.mapId, f1, f2, d.factionBiomes);
   d.pendingEventBanner = {
     eventId: picked,
     title: view.title,

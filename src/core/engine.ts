@@ -1,5 +1,6 @@
 import { SfxManager } from '../audio/sfx';
 import type { PlatformAdapter } from '../platform/adapter';
+import { BIOMES, defaultFactionBiomesForMap, getFusionRecipe } from './biomes';
 import {
   ACHIEVEMENT_BY_ID,
   ACHIEVEMENTS,
@@ -24,6 +25,7 @@ import {
   getRelation,
   getTotalFood,
   pushChronicleEntry,
+  relationKey,
   rollLegendIdentity,
   selectContextualLaws,
   setRelation,
@@ -33,6 +35,7 @@ import { launchCrossFactionBoat, spawnFireSpot, tickDishSimulation, type SimHost
 import { DishTerrain, WORLD_HALF, WORLD_RADIUS, WORLD_SIZE } from './terrain';
 import type {
   AchievementId,
+  ActiveDrawer,
   Building,
   BuildingType,
   Citizen,
@@ -44,6 +47,8 @@ import type {
   EndingType,
   FactionId,
   GameState,
+  InspectTarget,
+  InteractionMode,
   LabUpgradeId,
   LawId,
   MapId,
@@ -61,9 +66,9 @@ import type {
 } from './types';
 
 const META_STORAGE_KEY = 'petri_civ_meta_v2';
-const MAX_BUILDINGS = 68;
-const MAX_ORBS = 32;
-const MAX_PARTICLES = 140;
+const MAX_BUILDINGS = 84;
+const MAX_ORBS = 36;
+const MAX_PARTICLES = 150;
 
 export interface DishTransform {
   cx: number;
@@ -77,8 +82,12 @@ export interface GodPointerState {
   down: boolean;
   screenX: number;
   screenY: number;
+  startScreenX: number;
+  startScreenY: number;
   worldX: number;
   worldY: number;
+  movedDist: number;
+  isPanning: boolean;
   heldCitizenId: string | null;
   heldOriginFaction: FactionId | null;
   lastEraserX: number;
@@ -101,8 +110,12 @@ export class GameEngine implements SimHost {
     down: false,
     screenX: 0,
     screenY: 0,
+    startScreenX: 0,
+    startScreenY: 0,
     worldX: WORLD_HALF,
     worldY: WORLD_HALF,
+    movedDist: 0,
+    isPanning: false,
     heldCitizenId: null,
     heldOriginFaction: null,
     lastEraserX: 0,
@@ -310,7 +323,12 @@ export class GameEngine implements SimHost {
       factionTech: { alpha: 0, beta: 0, gamma: 0, delta: 0 },
       factionTechXp: { alpha: 0, beta: 0, gamma: 0, delta: 0 },
       factionMorale: { alpha: 75, beta: 75, gamma: 75, delta: 75 },
+      factionBiomes: defaultFactionBiomesForMap(mapId),
+      factionFusions: {},
       relations: {},
+      allianceTrust: {},
+      biomeEventCooldown: 18,
+      iceStraitTimer: 0,
       unifiedBy: null,
       unifiedYears: 0,
       rebelFaction: null,
@@ -419,7 +437,10 @@ export class GameEngine implements SimHost {
       factionAlive: firstDish.factionAlive,
       factionTerritory: firstDish.factionTerritory,
       factionTech: firstDish.factionTech,
+      factionBiomes: firstDish.factionBiomes,
+      factionFusions: firstDish.factionFusions,
       relations: firstDish.relations,
+      iceStraitTimer: firstDish.iceStraitTimer,
       unifiedBy: firstDish.unifiedBy,
       rebelFaction: firstDish.rebelFaction,
       celebrationTimer: firstDish.celebrationTimer,
@@ -493,6 +514,14 @@ export class GameEngine implements SimHost {
       pendingLawChoices: [],
 
       tutorialStep: this.meta.tutorialDone ? 0 : 1,
+      activeDrawer: 'none',
+      realmDrawerTab: 'biomes',
+      chronicleDrawerTab: 'log',
+      interactionMode: 'hand',
+      inspectTarget: null,
+      camX: WORLD_HALF,
+      camY: WORLD_HALF,
+      camZoom: 1.0,
       guideModalOpen: false,
       achModalOpen: false,
       upgradeModalOpen: false,
@@ -580,7 +609,10 @@ export class GameEngine implements SimHost {
     s.factionAlive = d.factionAlive;
     s.factionTerritory = d.factionTerritory;
     s.factionTech = d.factionTech;
+    s.factionBiomes = d.factionBiomes;
+    s.factionFusions = d.factionFusions;
     s.relations = d.relations;
+    s.iceStraitTimer = d.iceStraitTimer;
     s.unifiedBy = d.unifiedBy;
     s.rebelFaction = d.rebelFaction;
     s.celebrationTimer = d.celebrationTimer;
@@ -640,32 +672,130 @@ export class GameEngine implements SimHost {
   }
 
   private seedDish(d: DishSlotState, ter: DishTerrain): void {
-    const startPerFaction = ter.activeFactions.length >= 4 ? 2 : 3;
+    const startPerFaction = ter.activeFactions.length >= 4 ? 3 : 4;
     for (const fac of ter.activeFactions) {
       const c = ter.factionCenters[fac];
       this.spawnBuildingIn(d, 'bonfire', fac, c.x, c.y);
-      this.spawnBuildingIn(d, 'farm', fac, c.x + 8, c.y + 4);
-      this.spawnBuildingIn(d, 'hut', fac, c.x - 8, c.y + 3);
+      this.spawnBuildingIn(d, 'farm', fac, c.x + 14, c.y + 7);
+      this.spawnBuildingIn(d, 'hut', fac, c.x - 14, c.y + 6);
       for (let i = 0; i < startPerFaction; i++) {
         const pt = ter.pickPointInFaction(fac);
         this.spawnCitizenIn(d, ter, 'primitive', fac, pt.x, pt.y, i === 0 ? 'farmer' : 'villager');
       }
-      this.spawnOrbIn(d, c.x + 4, c.y - 6, 4, 'faith');
+      this.spawnOrbIn(d, c.x + 8, c.y - 10, 4, 'faith');
     }
     d.peakPopulation = d.citizens.length;
   }
 
-  // ---- Interactive 5-Step Onboarding Tutorial ----
+  // ---- v7.0 Minimalist Drawer, Inspector & Camera Controls ----
+  setActiveDrawer(drawer: ActiveDrawer): void {
+    this.sfx.playTap();
+    this.state.activeDrawer = this.state.activeDrawer === drawer ? 'none' : drawer;
+    if (this.state.activeDrawer !== 'none') {
+      this.state.inspectTarget = null;
+      this.state.envDetailExpanded = false;
+      this.state.chronicleExpanded = false;
+      this.state.guideModalOpen = false;
+      this.state.achModalOpen = false;
+      this.state.upgradeModalOpen = false;
+      this.state.mapModalOpen = false;
+    }
+  }
+
+  setRealmDrawerTab(tab: 'biomes' | 'worlds'): void {
+    this.sfx.playTap();
+    this.state.realmDrawerTab = tab;
+  }
+
+  setChronicleDrawerTab(tab: 'log' | 'ach' | 'endings'): void {
+    this.sfx.playTap();
+    this.state.chronicleDrawerTab = tab;
+    this.state.confirmResetMeta = false;
+  }
+
+  setInteractionMode(mode: InteractionMode): void {
+    this.sfx.playTap();
+    this.state.interactionMode = mode;
+    if (mode === 'hand') {
+      this.state.selectedDropper = null;
+    } else if (!this.state.selectedDropper) {
+      this.state.activeDrawer = 'miracles';
+    }
+  }
+
+  setInspectTarget(target: InspectTarget): void {
+    this.state.inspectTarget = target;
+  }
+
+  private clampCamera(): void {
+    const z = Math.max(1.0, Math.min(2.6, this.state.camZoom));
+    this.state.camZoom = z;
+    const maxOffset = Math.max(0, WORLD_RADIUS * (1 - 1 / z) + (z > 1.05 ? 10 : 0));
+    const dx = this.state.camX - WORLD_HALF;
+    const dy = this.state.camY - WORLD_HALF;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxOffset && dist > 0.001) {
+      this.state.camX = WORLD_HALF + (dx / dist) * maxOffset;
+      this.state.camY = WORLD_HALF + (dy / dist) * maxOffset;
+    }
+    if (z <= 1.02) {
+      this.state.camX = WORLD_HALF;
+      this.state.camY = WORLD_HALF;
+    }
+  }
+
+  zoomCameraBy(factor: number, focusSx?: number, focusSy?: number): void {
+    const prevZoom = this.state.camZoom;
+    const nextZoom = Math.max(1.0, Math.min(2.6, prevZoom * factor));
+    if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+    if (focusSx !== undefined && focusSy !== undefined) {
+      const before = this.screenToWorld(focusSx, focusSy);
+      this.state.camZoom = nextZoom;
+      const after = this.screenToWorld(focusSx, focusSy);
+      this.state.camX += before.wx - after.wx;
+      this.state.camY += before.wy - after.wy;
+    } else {
+      this.state.camZoom = nextZoom;
+    }
+    this.clampCamera();
+  }
+
+  panCameraBy(dxScreen: number, dyScreen: number): void {
+    if (this.state.camZoom <= 1.02) return;
+    const scale = WORLD_RADIUS / Math.max(1, this.dish.radius * this.state.camZoom);
+    this.state.camX -= dxScreen * scale;
+    this.state.camY -= dyScreen * scale;
+    this.clampCamera();
+  }
+
+  focusCameraOn(wx: number, wy: number, targetZoom = 1.85): void {
+    this.state.camZoom = Math.max(1.0, Math.min(2.6, targetZoom));
+    this.state.camX = wx;
+    this.state.camY = wy;
+    this.clampCamera();
+  }
+
+  resetCamera(): void {
+    this.sfx.playTap();
+    this.state.camZoom = 1.0;
+    this.state.camX = WORLD_HALF;
+    this.state.camY = WORLD_HALF;
+  }
+
+  // ---- Interactive 4-Step Onboarding Tutorial ----
   advanceTutorial(): void {
     this.sfx.playTap();
     if (this.state.tutorialStep === 0) return;
-    if (this.state.tutorialStep < 5) {
+    if (this.state.tutorialStep < 4) {
       this.state.tutorialStep += 1;
-      if (this.state.tutorialStep === 1) this.state.dockPage = 0;
-      if (this.state.tutorialStep === 2) this.state.dockPage = 0;
-      if (this.state.tutorialStep === 3) this.state.selectedDropper = null;
+      if (this.state.tutorialStep === 1 || this.state.tutorialStep === 2) this.state.dockPage = 0;
+      if (this.state.tutorialStep === 3) {
+        this.state.selectedDropper = null;
+        this.state.interactionMode = 'hand';
+        this.state.activeDrawer = 'none';
+      }
     } else {
-      // Step 5 finish -> grant creator gift!
+      // Step 4 finish -> grant creator gift!
       this.state.tutorialStep = 0;
       this.state.faith += 30;
       this.state.lifetimeFaith += 30;
@@ -682,9 +812,11 @@ export class GameEngine implements SimHost {
 
   restartTutorial(): void {
     this.sfx.playTap();
+    this.state.activeDrawer = 'none';
     this.state.guideModalOpen = false;
     this.state.dockPage = 0;
     this.state.selectedDropper = null;
+    this.state.interactionMode = 'hand';
     this.state.tutorialStep = 1;
   }
 
@@ -716,7 +848,9 @@ export class GameEngine implements SimHost {
     this.sfx.playTap();
     this.state.activeDishIndex = index;
     const d = this.activeDish();
-    this.terrain.generate(d.mapId, d.terrainMods);
+    this.terrain.generate(d.mapId, d.terrainMods, d.factionBiomes);
+    this.resetCamera();
+    this.state.inspectTarget = null;
     this.syncActiveDishToState();
   }
 
@@ -736,12 +870,14 @@ export class GameEngine implements SimHost {
     if (!this.spendFaith(cost)) return;
     const newIdx = this.state.dishes.length;
     const slot = this.createDishSlot(newIdx, mapId);
-    this.terrain.generate(mapId, slot.terrainMods);
+    this.terrain.generate(mapId, slot.terrainMods, slot.factionBiomes);
     this.seedDish(slot, this.terrain);
     this.state.dishes.push(slot);
     this.state.unlockedDishSlots = this.state.dishes.length;
     this.state.activeDishIndex = newIdx;
     this.state.mapModalOpen = false;
+    this.state.activeDrawer = 'none';
+    this.resetCamera();
     if (!this.state.mapsPlayed.includes(mapId)) this.state.mapsPlayed.push(mapId);
     if (this.state.mapsPlayed.length >= 3) this.unlockAchievement('world_wanderer');
     this.syncActiveDishToState();
@@ -761,7 +897,7 @@ export class GameEngine implements SimHost {
     fresh.totalRuns = this.state.totalRuns;
     fresh.muted = this.state.muted;
     Object.assign(this.state, fresh);
-    this.terrain.generate(targetMap);
+    this.terrain.generate(targetMap, [], this.activeDish().factionBiomes);
     this.seedDish(this.activeDish(), this.terrain);
     this.syncActiveDishToState();
     if (!this.state.mapsPlayed.includes(targetMap)) this.state.mapsPlayed.push(targetMap);
@@ -775,6 +911,7 @@ export class GameEngine implements SimHost {
       return;
     }
     this.state.mapModalOpen = false;
+    this.state.activeDrawer = 'none';
     this.resetGame(false, mapId);
     this.pushInfoToast(`已切换世界：【${MAP_BY_ID[mapId].name}】`, 'info');
   }
@@ -796,7 +933,7 @@ export class GameEngine implements SimHost {
   }
 
   isSeaFrozenIn(d: DishSlotState): boolean {
-    return d.mapId !== 'volcanic_rift' && (d.temperature <= 0 || d.weather === 'blizzard');
+    return d.mapId !== 'volcanic_rift' && (d.temperature <= 0 || d.weather === 'blizzard' || d.iceStraitTimer > 0);
   }
 
   isSeaFrozen(): boolean {
@@ -804,7 +941,7 @@ export class GameEngine implements SimHost {
   }
 
   maxCitizensCap(): number {
-    return 44 + this.state.labUpgrades.thermostat * 6;
+    return 62 + this.state.labUpgrades.thermostat * 8;
   }
 
   getDropperCost(id: DropperId): number {
@@ -846,7 +983,7 @@ export class GameEngine implements SimHost {
   getActiveEventView(): ResolvedEventView | null {
     const d = this.activeDish();
     if (!d.activeEvent) return null;
-    return resolveEventView(d.activeEvent, d.mapId, d.activeEventPrimaryFaction, d.activeEventSecondaryFaction);
+    return resolveEventView(d.activeEvent, d.mapId, d.activeEventPrimaryFaction, d.activeEventSecondaryFaction, d.factionBiomes);
   }
 
   getVisibleEventChoices(): DishEventChoice[] {
@@ -947,7 +1084,7 @@ export class GameEngine implements SimHost {
     this.state.dockPage = (((this.state.dockPage + delta) % 3 + 3) % 3) as 0 | 1 | 2;
   }
 
-  selectDropper(id: DropperId | null): void {
+  selectDropper(id: DropperId | null, closeDrawer = true): void {
     if (id !== null && !this.isDropperUnlocked(id)) {
       const cfg = DROPPER_BY_ID[id];
       const achTitle = cfg.unlockAchId ? ACHIEVEMENT_BY_ID[cfg.unlockAchId]?.title : `第 ${(cfg.unlockEra ?? 1) + 1} 时代`;
@@ -956,7 +1093,13 @@ export class GameEngine implements SimHost {
       return;
     }
     this.sfx.playTap();
-    this.state.selectedDropper = this.state.selectedDropper === id ? null : id;
+    const next = this.state.selectedDropper === id ? null : id;
+    this.state.selectedDropper = next;
+    this.state.interactionMode = next ? 'cast' : 'hand';
+    if (next && closeDrawer && this.state.activeDrawer === 'miracles') {
+      this.state.activeDrawer = 'none';
+    }
+    if (next) this.state.inspectTarget = null;
   }
 
   spendFaith(amount: number): boolean {
@@ -1260,6 +1403,10 @@ export class GameEngine implements SimHost {
       d.mourningTimer = 8;
     }
     if (outcome.formAlliance) this.formAllianceIn(d, ter, outcome.formAlliance.a, outcome.formAlliance.b);
+    if (outcome.fuseAllies) this.fuseAlliesIn(d, ter, outcome.fuseAllies.a, outcome.fuseAllies.b);
+    if (outcome.freezeStraitSec) {
+      d.iceStraitTimer = Math.max(d.iceStraitTimer, outcome.freezeStraitSec);
+    }
     if (outcome.startWar) this.startWarIn(d, outcome.startWar.attacker, outcome.startWar.defender, outcome.startWar.reason);
     if (outcome.advanceTech) {
       if (outcome.advanceTech.faction === 'all') {
@@ -1346,18 +1493,18 @@ export class GameEngine implements SimHost {
   }
 
   screenToWorld(sx: number, sy: number): { wx: number; wy: number } {
-    const scale = WORLD_RADIUS / Math.max(1, this.dish.radius);
+    const scale = WORLD_RADIUS / Math.max(1, this.dish.radius * this.state.camZoom);
     return {
-      wx: WORLD_HALF + (sx - this.dish.cx) * scale,
-      wy: WORLD_HALF + (sy - this.dish.cy) * scale,
+      wx: this.state.camX + (sx - this.dish.cx) * scale,
+      wy: this.state.camY + (sy - this.dish.cy) * scale,
     };
   }
 
   worldToScreen(wx: number, wy: number): { sx: number; sy: number } {
-    const scale = this.dish.radius / WORLD_RADIUS;
+    const scale = (this.dish.radius * this.state.camZoom) / WORLD_RADIUS;
     return {
-      sx: this.dish.cx + (wx - WORLD_HALF) * scale,
-      sy: this.dish.cy + (wy - WORLD_HALF) * scale,
+      sx: this.dish.cx + (wx - this.state.camX) * scale,
+      sy: this.dish.cy + (wy - this.state.camY) * scale,
     };
   }
 
@@ -1368,8 +1515,12 @@ export class GameEngine implements SimHost {
     this.pointer.down = true;
     this.pointer.screenX = sx;
     this.pointer.screenY = sy;
+    this.pointer.startScreenX = sx;
+    this.pointer.startScreenY = sy;
     this.pointer.worldX = wx;
     this.pointer.worldY = wy;
+    this.pointer.movedDist = 0;
+    this.pointer.isPanning = false;
     this.pointer.lastEraserX = sx;
     this.pointer.lastEraserY = sy;
 
@@ -1384,14 +1535,17 @@ export class GameEngine implements SimHost {
     }
 
     const distFromCenter = Math.hypot(sx - this.dish.cx, sy - this.dish.cy);
-    if (distFromCenter > this.dish.radius + 14) return;
+    if (distFromCenter > this.dish.radius + 14) {
+      this.state.inspectTarget = null;
+      return;
+    }
 
-    // 2. Tap rim to knock the glass sky
-    if (Math.abs(distFromCenter - this.dish.radius) < 12 && !this.state.selectedDropper) {
+    // 2. Tap rim to knock the glass sky (only at 1.0x view)
+    if (this.state.camZoom <= 1.05 && Math.abs(distFromCenter - this.dish.radius) < 12 && !this.state.selectedDropper) {
       this.glassTapWindow += 1;
       this.state.stats.glassTaps += 1;
       this.triggerShake(0.12, 2.5, '#e2e8f0');
-      this.addFloatingTextIn(d, wx, wy - 6, '咚!', '#cbd5e1');
+      this.addFloatingTextIn(d, wx, wy - 8, '咚!', '#cbd5e1');
       if (this.glassTapWindow >= 5) {
         this.glassTapWindow = 0;
         d.glassCracks = Math.min(5, d.glassCracks + 1);
@@ -1400,7 +1554,7 @@ export class GameEngine implements SimHost {
     }
 
     // 3. Collect orbs / open relics on tap
-    const orbRad = 18 * (1 + this.state.labUpgrades.lens * 0.24);
+    const orbRad = (28 / this.state.camZoom) * (1 + this.state.labUpgrades.lens * 0.24);
     const hitOrb = this.collectOrbsNear(d, wx, wy, orbRad);
     if (hitOrb && this.state.tutorialStep === 3) {
       this.advanceTutorial();
@@ -1408,12 +1562,12 @@ export class GameEngine implements SimHost {
 
     for (let i = d.anomalies.length - 1; i >= 0; i--) {
       const a = d.anomalies[i];
-      if (Math.hypot(a.x - wx, a.y - wy) <= 16) {
+      if (Math.hypot(a.x - wx, a.y - wy) <= 24 / Math.sqrt(this.state.camZoom)) {
         d.anomalies.splice(i, 1);
         this.state.anomaliesOpened += 1;
         const mult = 1 + this.state.labUpgrades.scanner * 0.22;
         this.addFaithIn(d, Math.round(18 * mult), a.x, a.y);
-        this.addEntropyIn(d, Math.round(35 * mult), a.x, a.y - 6);
+        this.addEntropyIn(d, Math.round(35 * mult), a.x, a.y - 8);
         this.spawnBurstIn(d, a.x, a.y, '#fde047', 12, 'spark');
         this.sfx.playOrb();
         if (this.state.anomaliesOpened >= 5) this.unlockAchievement('relic_seeker');
@@ -1421,19 +1575,20 @@ export class GameEngine implements SimHost {
       }
     }
 
-    // 4. Surgical Eraser swipe start OR regular Dropper cast OR Empty-Hand Citizen Pickup!
+    // 4. Surgical Eraser starts wiping immediately
     if (this.state.selectedDropper === 'eraser') {
       this.applySurgicalEraserAt(d, sx, sy, wx, wy, true);
       return;
     }
 
+    // 5. Regular dropper: wait until pointerUp (<11px = cast, >=11px = smooth camera pan!)
     if (this.state.selectedDropper) {
-      this.applyDropper(this.state.selectedDropper, wx, wy);
       return;
     }
 
-    // Empty-hand mode: pick up nearest citizen to drag across territories/biomes!
-    const picked = this.findNearestCitizen(d, wx, wy, 14);
+    // 6. Empty-hand mode: grab citizen if directly tapped, else prepare for pan/inspect
+    const pickRad = 20 / Math.sqrt(this.state.camZoom);
+    const picked = this.findNearestCitizen(d, wx, wy, pickRad);
     if (picked) {
       picked.heldByGod = true;
       this.pointer.heldCitizenId = picked.id;
@@ -1446,6 +1601,9 @@ export class GameEngine implements SimHost {
   onDishPointerMove(sx: number, sy: number, _pointerType?: string): void {
     if (!this.pointer.down || this.state.phase !== 'running') return;
     const d = this.activeDish();
+    const dx = sx - this.pointer.screenX;
+    const dy = sy - this.pointer.screenY;
+    this.pointer.movedDist += Math.hypot(dx, dy);
     const { wx, wy } = this.screenToWorld(sx, sy);
     this.pointer.screenX = sx;
     this.pointer.screenY = sy;
@@ -1454,13 +1612,13 @@ export class GameEngine implements SimHost {
 
     // Continuous orb sweep when empty-handed
     if (!this.state.selectedDropper) {
-      this.collectOrbsNear(d, wx, wy, 16 * (1 + this.state.labUpgrades.lens * 0.24));
+      this.collectOrbsNear(d, wx, wy, (24 / this.state.camZoom) * (1 + this.state.labUpgrades.lens * 0.24));
     }
 
     // Dragging a held citizen
     if (this.pointer.heldCitizenId) {
       const c = d.citizens.find((x) => x.id === this.pointer.heldCitizenId);
-      if (c && this.terrain.isInsideDish(wx, wy)) {
+      if (c && this.terrain.isInsideDish(wx, wy) && this.pointer.movedDist > 6) {
         c.x = wx;
         c.y = wy;
       }
@@ -1474,38 +1632,77 @@ export class GameEngine implements SimHost {
         this.pointer.lastEraserY = sy;
         this.applySurgicalEraserAt(d, sx, sy, wx, wy, false);
       }
+      return;
+    }
+
+    // Smooth camera pan when zoomed in and dragging (>7px)
+    if (this.pointer.movedDist > 7 && this.state.camZoom > 1.02) {
+      this.pointer.isPanning = true;
+      this.panCameraBy(dx, dy);
     }
   }
 
   onDishPointerUp(sx: number, sy: number, _pointerType?: string): void {
+    const wasDown = this.pointer.down;
+    const moved = this.pointer.movedDist;
+    const wasPanning = this.pointer.isPanning;
     this.pointer.down = false;
-    if (!this.pointer.heldCitizenId) return;
+    this.pointer.isPanning = false;
+    if (!wasDown) return;
+
     const d = this.activeDish();
-    const c = d.citizens.find((x) => x.id === this.pointer.heldCitizenId);
-    const originFac = this.pointer.heldOriginFaction;
-    this.pointer.heldCitizenId = null;
-    this.pointer.heldOriginFaction = null;
-    if (!c) return;
-
-    c.heldByGod = false;
     const { wx, wy } = this.screenToWorld(sx, sy);
-    const dropPt = this.terrain.isWalkable(wx, wy, d.bridgeBuilt, this.isSeaFrozenIn(d))
-      ? { x: wx, y: wy }
-      : this.terrain.pickPointInFaction(this.terrain.factionAt(wx, wy));
-    c.x = dropPt.x;
-    c.y = dropPt.y;
-    c.targetX = dropPt.x;
-    c.targetY = dropPt.y;
 
-    const rawDest = this.terrain.factionAt(dropPt.x, dropPt.y);
-    const destFac = d.factionTerritory[rawDest] ?? rawDest;
+    // Case A: Held citizen -> tap opens Inspector; drag (>12px) drops & triggers biome/species linkage!
+    if (this.pointer.heldCitizenId) {
+      const c = d.citizens.find((x) => x.id === this.pointer.heldCitizenId);
+      const originFac = this.pointer.heldOriginFaction;
+      this.pointer.heldCitizenId = null;
+      this.pointer.heldOriginFaction = null;
+      if (!c) return;
+      c.heldByGod = false;
 
-    if (this.state.tutorialStep === 3) {
-      this.advanceTutorial();
+      if (moved <= 11) {
+        this.state.inspectTarget = { kind: 'citizen', citizenId: c.id };
+        return;
+      }
+
+      const dropPt = this.terrain.isWalkable(wx, wy, d.bridgeBuilt, this.isSeaFrozenIn(d))
+        ? { x: wx, y: wy }
+        : this.terrain.pickPointInFaction(this.terrain.factionAt(wx, wy));
+      c.x = dropPt.x;
+      c.y = dropPt.y;
+      c.targetX = dropPt.x;
+      c.targetY = dropPt.y;
+
+      const rawDest = this.terrain.factionAt(dropPt.x, dropPt.y);
+      const destFac = d.factionTerritory[rawDest] ?? rawDest;
+      if (this.state.tutorialStep === 3) this.advanceTutorial();
+      this.triggerSpeciesDragLinkage(d, c, originFac ?? c.faction, destFac, dropPt.x, dropPt.y);
+      return;
     }
 
-    // Deep Species / Hero × Region Drag-Drop Linkages!
-    this.triggerSpeciesDragLinkage(d, c, originFac ?? c.faction, destFac, dropPt.x, dropPt.y);
+    // Case B: Cast selected non-eraser dropper on tap (not pan)
+    if (this.state.selectedDropper && this.state.selectedDropper !== 'eraser') {
+      if (!wasPanning && moved <= 12 && Math.hypot(sx - this.dish.cx, sy - this.dish.cy) <= this.dish.radius + 8) {
+        this.applyDropper(this.state.selectedDropper, wx, wy);
+      }
+      return;
+    }
+
+    // Case C: Empty-hand tap on territory/tribe -> open lightweight Inspector Card!
+    if (!wasPanning && moved <= 10 && Math.hypot(sx - this.dish.cx, sy - this.dish.cy) <= this.dish.radius) {
+      if (this.terrain.heightAt(wx, wy) >= 0.415) {
+        const rawFac = this.terrain.factionAt(wx, wy);
+        const owner = d.factionTerritory[rawFac] ?? rawFac;
+        if (d.factionAlive[owner]) {
+          this.state.inspectTarget = { kind: 'faction', faction: owner };
+          this.sfx.playTap();
+          return;
+        }
+      }
+      this.state.inspectTarget = null;
+    }
   }
 
   private triggerSpeciesDragLinkage(
@@ -1518,7 +1715,7 @@ export class GameEngine implements SimHost {
   ): void {
     const crossTerritory = destFac !== originFac && d.factionAlive[destFac];
     const pushDragBanner = (evId: DishEventId, summary: string, p1: FactionId, p2: FactionId): void => {
-      const view = resolveEventView(evId, d.mapId, p1, p2);
+      const view = resolveEventView(evId, d.mapId, p1, p2, d.factionBiomes);
       d.pendingEventBanner = {
         eventId: evId,
         title: view.title,
@@ -1602,6 +1799,26 @@ export class GameEngine implements SimHost {
       return;
     }
 
+    // 7. Cross-Biome Culture Clash / Exchange!
+    const originBiome = d.factionBiomes[originFac] ?? 'plain';
+    const destBiome = d.factionBiomes[destFac] ?? 'plain';
+    if (crossTerritory && originBiome !== destBiome) {
+      this.unlockAchievement('cross_biome_spark');
+      this.triggerCombo(
+        d,
+        `${BIOMES[originBiome].icon}→${BIOMES[destBiome].icon} 异域群系碰撞`,
+        BIOMES[destBiome].color,
+        42,
+        10,
+        wx,
+        wy,
+      );
+      if (!d.activeEvent && !d.pendingEventBanner) {
+        pushDragBanner('biome_drag_culture_clash', '异域族人空降触发文化碰撞', destFac, originFac);
+      }
+      return;
+    }
+
     // Generic cross-territory drop
     if (crossTerritory) {
       this.addEntropyIn(d, 18, wx, wy);
@@ -1631,11 +1848,11 @@ export class GameEngine implements SimHost {
     if (this.state.eraserTrail.length > 36) this.state.eraserTrail.shift();
 
     const eraserLv = this.state.metaUpgrades.meta_eraser || 0;
-    const rad = 16 * (1 + eraserLv * 0.22);
+    const rad = 26 * (1 + eraserLv * 0.22);
     const refundBonus = eraserLv * 5;
 
     // Leave a glowing quarantine / firebreak clean zone!
-    if (!d.cleanZones.some((z) => Math.hypot(z.x - wx, z.y - wy) < 10)) {
+    if (!d.cleanZones.some((z) => Math.hypot(z.x - wx, z.y - wy) < 16)) {
       d.cleanZones.push({ x: wx, y: wy, radius: rad, life: 12, maxLife: 12 });
     }
 
@@ -1893,10 +2110,34 @@ export class GameEngine implements SimHost {
           d.mourningTimer = 8;
         }
         if (target) {
+          const alreadyAllied = getRelation(d, fac, target) === 'allied';
           this.formAllianceIn(d, this.terrain, fac, target);
+          const k = relationKey(fac, target);
+          d.allianceTrust[k] = Math.min(100, (d.allianceTrust[k] ?? 0) + (alreadyAllied ? 52 : 24));
+          if (
+            alreadyAllied &&
+            !d.factionFusions[fac] &&
+            !d.factionFusions[target] &&
+            !d.activeEvent &&
+            !d.pendingEventBanner
+          ) {
+            const view = resolveEventView('diplo_alliance_fusion', d.mapId, fac, target, d.factionBiomes);
+            d.pendingEventBanner = {
+              eventId: 'diplo_alliance_fusion',
+              title: view.title,
+              summary: '盟约催化·开启文明融合',
+              primaryFaction: fac,
+              secondaryFaction: target,
+              timeLeft: 34,
+              maxTime: 34,
+              urgent: true,
+            };
+          }
           this.triggerCombo(
             d,
-            `🕊 ${getFactionName(d.mapId, fac)}×${getFactionName(d.mapId, target)}缔盟`,
+            alreadyAllied
+              ? `👑 催化同盟合流`
+              : `🕊 ${getFactionName(d.mapId, fac)}×${getFactionName(d.mapId, target)}缔盟`,
             '#a3e635',
             36,
             10,
@@ -1963,7 +2204,7 @@ export class GameEngine implements SimHost {
         const surviveRate = this.hasLaw('route_storm_baptism') ? 0.88 : 0.45;
         for (let i = d.citizens.length - 1; i >= 0; i--) {
           const c = d.citizens[i];
-          if (Math.hypot(c.x - landPt.x, c.y - landPt.y) <= 22) {
+          if (Math.hypot(c.x - landPt.x, c.y - landPt.y) <= 36) {
             if (Math.random() < surviveRate) {
               this.mutateCitizenIn(d, c, 'arc');
             } else {
@@ -1979,13 +2220,13 @@ export class GameEngine implements SimHost {
 
       case 'bridge': {
         this.sfx.playDrop('totem');
-        // Real terrain uplift! Raises solid walkable land right under the tap!
-        const raised = this.applyTerrainModIn(d, this.terrain, { kind: 'uplift', x: wx, y: wy, radius: 15 });
+        // Real terrain uplift scaled for 320x320 world!
+        const raised = this.applyTerrainModIn(d, this.terrain, { kind: 'uplift', x: wx, y: wy, radius: 24 });
         d.bridgeBuilt = true;
         this.unlockAchievement('land_raiser');
         this.spawnBurstIn(d, wx, wy, '#d97706', 18, 'pixel');
         this.triggerShake(0.18, 3, '#fde047');
-        this.addFloatingTextIn(d, wx, wy - 8, raised > 8 ? '⛰ 海底造陆成功!' : '🌉 天堑通途!', '#fde047');
+        this.addFloatingTextIn(d, wx, wy - 8, raised > 12 ? '⛰ 造陆成功!' : '🌉 天堑通途!', '#fde047');
         this.addSpeechBubbleIn(d, landPt.x, landPt.y - 10, pickContextLine('bridge'));
         this.addEntropyIn(d, 34, wx, wy);
         break;
@@ -2004,14 +2245,14 @@ export class GameEngine implements SimHost {
         this.sfx.playDrop('oil');
         let infected = 0;
         for (const c of d.citizens) {
-          if (!c.immune && Math.hypot(c.x - landPt.x, c.y - landPt.y) <= 28) {
+          if (!c.immune && Math.hypot(c.x - landPt.x, c.y - landPt.y) <= 44) {
             c.infected = Math.max(c.infected, 18);
             infected += 1;
           }
         }
         if (infected > 0) d.plagueActive = true;
         this.spawnBurstIn(d, landPt.x, landPt.y, '#84cc16', 18, 'smoke');
-        this.addFloatingTextIn(d, landPt.x, landPt.y - 8, `☣ 疫雾感染 ${infected} 人`, '#a3e635');
+        this.addFloatingTextIn(d, landPt.x, landPt.y - 8, `☣ 感染${infected}人`, '#a3e635');
         this.addSpeechBubbleIn(d, landPt.x, landPt.y - 10, pickContextLine('plague'), true);
         break;
       }
@@ -2020,7 +2261,7 @@ export class GameEngine implements SimHost {
         this.sfx.playDrop('chill');
         let cured = 0;
         for (const c of d.citizens) {
-          if (Math.hypot(c.x - landPt.x, c.y - landPt.y) <= 44) {
+          if (Math.hypot(c.x - landPt.x, c.y - landPt.y) <= 68) {
             if (c.infected > 0) cured += 1;
             c.infected = 0;
             c.immune = true;
@@ -2034,10 +2275,10 @@ export class GameEngine implements SimHost {
           this.state.stats.plaguesCured += cured;
           this.unlockAchievement('plague_doctor');
           if (cured >= 2) this.unlockAchievement('herd_immunity');
-          this.triggerCombo(d, `💉 群体免疫(治愈${cured}人)`, '#2dd4bf', 42, 16, landPt.x, landPt.y);
+          this.triggerCombo(d, `💉 群体免疫(${cured}人)`, '#2dd4bf', 42, 16, landPt.x, landPt.y);
           if (!d.plagueActive) this.recordDisasterSurvived(d);
         } else {
-          this.addFloatingTextIn(d, landPt.x, landPt.y - 8, '全区获免疫抗体', '#2dd4bf');
+          this.addFloatingTextIn(d, landPt.x, landPt.y - 8, '获免疫抗体', '#2dd4bf');
           this.addEntropyIn(d, 16, landPt.x, landPt.y);
         }
         break;
@@ -2046,12 +2287,11 @@ export class GameEngine implements SimHost {
       case 'mutagen': {
         this.sfx.playDrop('oil');
         d.radiation = Math.min(100, d.radiation + 12);
-        this.applyTerrainModIn(d, this.terrain, { kind: 'mycelium', x: landPt.x, y: landPt.y, radius: 11 });
+        this.applyTerrainModIn(d, this.terrain, { kind: 'mycelium', x: landPt.x, y: landPt.y, radius: 18 });
         this.spawnBuildingIn(d, 'spore_hive', fac, landPt.x, landPt.y);
-        // Slowed mutation: only convert 1 nearby mortal (never flash-convert the whole screen!)
-        const victim = d.citizens.find((c) => c.mutation === 'primitive' && Math.hypot(c.x - landPt.x, c.y - landPt.y) < 26);
+        const victim = d.citizens.find((c) => c.mutation === 'primitive' && Math.hypot(c.x - landPt.x, c.y - landPt.y) < 42);
         if (victim) this.mutateCitizenIn(d, victim, 'mutant');
-        else this.spawnCitizenIn(d, this.terrain, 'mutant', fac, landPt.x + 4, landPt.y);
+        else this.spawnCitizenIn(d, this.terrain, 'mutant', fac, landPt.x + 6, landPt.y);
         this.spawnBurstIn(d, landPt.x, landPt.y, '#c084fc', 16, 'spark');
         this.addEntropyIn(d, 26, landPt.x, landPt.y);
         this.addSpeechBubbleIn(d, landPt.x, landPt.y - 10, pickContextLine('mutagen'));
@@ -2116,12 +2356,12 @@ export class GameEngine implements SimHost {
   triggerEarthquakeIn(d: DishSlotState, ter: DishTerrain, wx: number, wy: number): void {
     this.state.stats.quakesTriggered += 1;
     const ang = Math.random() * Math.PI;
-    const len = 24 + Math.random() * 14;
-    const x1 = Math.max(12, Math.min(WORLD_SIZE - 12, wx - Math.cos(ang) * len * 0.5));
-    const y1 = Math.max(12, Math.min(WORLD_SIZE - 12, wy - Math.sin(ang) * len * 0.5));
-    const x2 = Math.max(12, Math.min(WORLD_SIZE - 12, wx + Math.cos(ang) * len * 0.5));
-    const y2 = Math.max(12, Math.min(WORLD_SIZE - 12, wy + Math.sin(ang) * len * 0.5));
-    this.applyTerrainModIn(d, ter, { kind: 'fissure', x: x1, y: y1, x2, y2, radius: 6.5 });
+    const len = 44 + Math.random() * 24;
+    const x1 = Math.max(18, Math.min(WORLD_SIZE - 18, wx - Math.cos(ang) * len * 0.5));
+    const y1 = Math.max(18, Math.min(WORLD_SIZE - 18, wy - Math.sin(ang) * len * 0.5));
+    const x2 = Math.max(18, Math.min(WORLD_SIZE - 18, wx + Math.cos(ang) * len * 0.5));
+    const y2 = Math.max(18, Math.min(WORLD_SIZE - 18, wy + Math.sin(ang) * len * 0.5));
+    this.applyTerrainModIn(d, ter, { kind: 'fissure', x: x1, y: y1, x2, y2, radius: 11 });
 
     this.triggerShake(0.55, 6.5, '#f97316');
     this.sfx.playThunder();
@@ -2131,7 +2371,7 @@ export class GameEngine implements SimHost {
     // Damage structures near fissure
     for (let i = d.buildings.length - 1; i >= 0; i--) {
       const b = d.buildings[i];
-      if (Math.hypot(b.x - wx, b.y - wy) < 20 && b.type !== 'monolith') {
+      if (Math.hypot(b.x - wx, b.y - wy) < 34 && b.type !== 'monolith') {
         b.hp -= 55 * (1 - this.state.labUpgrades.glass_armor * 0.14);
         if (b.hp <= 0) {
           d.buildings.splice(i, 1);
@@ -2180,8 +2420,8 @@ export class GameEngine implements SimHost {
       dirX: -Math.cos(ang),
       dirY: -Math.sin(ang),
       pos: 0,
-      maxPos: WORLD_RADIUS * 1.45,
-      width: 68,
+      maxPos: WORLD_RADIUS * 1.48,
+      width: 118,
       appliedSubmerge: false,
     });
     this.triggerShake(0.35, 5, '#38bdf8');
@@ -2220,7 +2460,51 @@ export class GameEngine implements SimHost {
     if (d.activeWar && ((d.activeWar.attacker === a && d.activeWar.defender === b) || (d.activeWar.attacker === b && d.activeWar.defender === a))) {
       d.activeWar = null;
     }
-    pushChronicleEntry(d, `🕊 缔结同盟：${getFactionName(d.mapId, a)}与${getFactionName(d.mapId, b)}立下盟约、共享商路！`, 'good');
+    pushChronicleEntry(d, `🕊 缔结同盟：${getFactionName(d.mapId, a)}与${getFactionName(d.mapId, b)}立下盟约！`, 'good');
+    return true;
+  }
+
+  fuseAlliesIn(d: DishSlotState, ter: DishTerrain, a: FactionId, b: FactionId): boolean {
+    if (a === b) return false;
+    setRelation(d, a, b, 'allied');
+    const bioA = d.factionBiomes[a] ?? 'plain';
+    const bioB = d.factionBiomes[b] ?? 'mountain';
+    const recipe = getFusionRecipe(bioA, bioB);
+
+    d.factionFusions[a] = {
+      withFaction: b,
+      withBiome: bioB,
+      name: recipe.name,
+      icon: recipe.icon,
+      traitBadge: recipe.traitBadge,
+      yearFormed: d.year,
+    };
+    d.factionFusions[b] = {
+      withFaction: a,
+      withBiome: bioA,
+      name: recipe.name,
+      icon: recipe.icon,
+      traitBadge: recipe.traitBadge,
+      yearFormed: d.year,
+    };
+
+    // Upgrade HP of fused alliance citizens + celebration VFX!
+    for (const c of d.citizens) {
+      if (c.faction === a || c.faction === b) {
+        c.maxHp = Math.round(c.maxHp * 1.2);
+        c.hp = c.maxHp;
+      }
+    }
+    d.celebrationTimer = Math.max(d.celebrationTimer, 10);
+    const pA = ter.factionCenters[a];
+    const pB = ter.factionCenters[b];
+    this.spawnBurstIn(d, pA.x, pA.y, '#fde047', 18, 'firework');
+    this.spawnBurstIn(d, pB.x, pB.y, '#38bdf8', 18, 'firework');
+    this.addFloatingTextIn(d, pA.x, pA.y - 12, `👑 ${recipe.name}!`, '#fde047');
+    this.addFloatingTextIn(d, pB.x, pB.y - 12, `👑 ${recipe.name}!`, '#fde047');
+    this.unlockAchievement('biome_fusion');
+    pushChronicleEntry(d, `👑 文明合流：【${recipe.name}】融合双群系优点（${recipe.traitBadge}）！`, 'good');
+    this.syncActiveDishToState();
     return true;
   }
 

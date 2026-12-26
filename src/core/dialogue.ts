@@ -1,97 +1,56 @@
-import type { CitizenState, EndingConfig, EndingType, MutationType, TechStage } from './types';
+import { BIOMES } from './biomes';
+import type { BiomeId, CitizenState, EndingConfig, EndingType, MutationType, TechStage } from './types';
 
 function pick(list: string[]): string {
   return list[Math.floor(Math.random() * list.length)];
 }
 
 export const CITIZEN_LINES: Record<MutationType, string[]> = {
-  primitive: [
-    '秋麦快熟了，多备几捆柴',
-    '今年雨水匀，村里又添丁了',
-    '东边那片林地该归咱们开垦',
-    '长老说天上的光照着田埂',
-    '听说隔壁部落又在扩充兵甲',
-  ],
-  oil_worker: [
-    '铁炉火正旺，再打十柄长矛！',
-    '蒸汽压上来了，齿轮越转越快',
-    '黑金点亮了整座铁城',
-    '修好哨塔，城防才算稳当',
-  ],
-  ghost: [
-    '风穿过古碑，我还守着这片土',
-    '生者莫惧，我只巡视旧日疆场',
-    '刀剑伤不了魂魄，海水亦不阻路',
-    '战鼓又响了…我听见故人呼唤',
-  ],
-  arc: [
-    '天雷赐我电光，谁敢犯境！',
-    '云层里藏着苍穹的回响',
-    '电弧照亮了整条海岸线',
-  ],
-  mutant: [
-    '菌丝连成一片，大地在脉动',
-    '把这片麦田也变成荧光森林吧',
-    '凡人举着火把冲过来了！',
-    '孢子无惧饥荒与寒风',
-  ],
-  frostborn: [
-    '暴雪越猛，我们的长矛越快！',
-    '海面结冰了，全军踏冰出征！',
-    '火山太烫了，雪甲快融化了…',
-  ],
-  cyborg: [
-    '天工核心在线，城防自动校准',
-    '无需粮草，全员列阵推进！',
-    '检测到损毁建筑，启动自修协议',
-  ],
-  zealot: [
-    '神辉降世，随我高举战旗！',
-    '以此战功，献给苍穹之上的神明',
-    '诸族当归一统，不得割据！',
-  ],
+  primitive: ['🌾耕种', '🏘筑屋', '🔥添柴', '👀远眺'],
+  oil_worker: ['⚒铸剑', '⚙蒸汽!', '🛢炼油', '🛡修城'],
+  ghost: ['👻巡疆', '🕯故土', '🌊渡海'],
+  arc: ['⚡雷淬', '🌩电涌'],
+  mutant: ['🍄菌脉', '🌿铺毯', '⚠避火'],
+  frostborn: ['❄霜矛', '🧊踏冰', '🔥怕热'],
+  cyborg: ['🤖校准', '🔧自修', '⚡列阵'],
+  zealot: ['👑圣战', '⚔一统'],
 };
 
 export const STATE_LINES: Partial<Record<CitizenState, string[]>> = {
-  forage: ['谷穗沉甸甸，快扛回粮仓！', '多囤两袋粮，冬天就不怕了', '开垦新田，养活更多族人'],
-  build: ['垒石架木，把城墙筑高！', '新民居落成，村落越来越旺', '建座哨塔守住边境要道'],
-  pray: ['祈求神明赐下风调雨顺', '点燃圣火，愿先祖庇佑此方', '苍穹之上，似有目光垂落'],
-  trade: ['满载货箱，去盟邦换粮换铁！', '商路畅通，两族共享富足', '和平贸易比刀兵强百倍'],
-  warm: ['太冷了，快围着篝火烤烤手', '添柴！别让火堆在雪夜熄了'],
-  fight: ['举起战旗！杀过边境线！', '弓箭掩护！夺下前面那座城！', '为了部落荣耀，绝不后退！'],
-  flee: ['敌军太猛，快往主城撤退！', '快跑！火势/毒雾漫过来了！', '城破了，先保住火种！'],
-  riot: ['粮仓都见底了，还征重税！', '揭竿而起！推翻暴政另立新邦！', '人挤人没活路，我们造反了！'],
-  mourn: ['🕯 愿战死的弟兄安息于此…', '🕯 刻下姓名，来世再护家园', '🕯 战争太惨烈，铭记这笔血债'],
-  celebrate: ['🎉 凯旋大胜！举杯欢呼！', '🎉 盛世降临，万民同庆！', '🎉 盟约永固，礼花漫天！'],
+  forage: ['🌾丰收', '🧺屯粮'],
+  build: ['🔨筑城', '🧱建塔'],
+  pray: ['✨祈愿', '🙏敬神'],
+  trade: ['⛵通商', '📦换粮'],
+  warm: ['🔥烤火', '❄好冷'],
+  fight: ['⚔冲锋!', '🏹放箭!', '🛡迎战!'],
+  flee: ['💨撤退!', '🔥快跑!'],
+  riot: ['🚩造反!', '💢抗税!'],
+  mourn: ['🕯哀悼', '🪦安息'],
+  celebrate: ['🎉凯旋!', '✨盛世!'],
 };
 
 export const TECH_LINES: Record<TechStage, string[]> = {
-  0: ['磨尖石斧，先熬过这季寒冬', '木栅栏太脆，得找更硬的矿石'],
-  1: ['铁剑配盾牌，战力翻了一倍！', '铁犁深耕，今年粮食大丰收'],
-  2: ['蒸汽机轰鸣，铁甲战车启程！', '黑金滚滚，工坊日夜不息'],
-  3: ['天工尖塔直入云霄！', '我们已能俯瞰整片星海苍穹'],
+  0: ['🪨磨石', '🪵筑栅'],
+  1: ['⚔铁剑', '⚒铁犁'],
+  2: ['⚙蒸汽!', '🚂轰鸣'],
+  3: ['🛸星图', '🗼天工'],
 };
 
 export function pickCitizenLine(
   mutation: MutationType,
   state?: CitizenState,
-  opts?: { starving?: boolean; infected?: boolean; heroName?: string; tech?: TechStage },
+  opts?: { starving?: boolean; infected?: boolean; heroName?: string; tech?: TechStage; biome?: BiomeId },
 ): string {
-  if (opts?.infected) {
-    return pick(['咳咳…胸口发绿发烫！', '瘟疫散开了，别靠近我！', '求神明降下治愈圣光！']);
-  }
-  if (opts?.starving) {
-    return pick(['三天没米下锅了…', '粮仓见底，孩子快撑不住了', '降一场甘霖吧，庄稼全枯了！']);
-  }
+  if (opts?.infected) return pick(['☣染疫!', '🤢求愈!']);
+  if (opts?.starving) return pick(['🥣缺粮!', '🌾求雨!']);
   if (opts?.heroName && Math.random() < 0.45) {
-    return pick([
-      `我乃${opts.heroName}，全军随我列阵！`,
-      `${opts.heroName}在此，休想踏过半步！`,
-      `有我${opts.heroName}镇守，必保万民安康！`,
-    ]);
+    return pick([`👑${opts.heroName}!`, `⚔随我杀!`]);
   }
-  if (state && STATE_LINES[state] && (state === 'mourn' || state === 'celebrate' || state === 'fight' || state === 'riot' || Math.random() < 0.58)) {
+  if (state && STATE_LINES[state] && (state === 'mourn' || state === 'celebrate' || state === 'fight' || state === 'riot' || Math.random() < 0.5)) {
     return pick(STATE_LINES[state]!);
+  }
+  if (opts?.biome && mutation === 'primitive' && Math.random() < 0.72) {
+    return pick(BIOMES[opts.biome].thoughts);
   }
   if (mutation === 'primitive' && opts?.tech !== undefined && opts.tech >= 1 && Math.random() < 0.4) {
     return pick(TECH_LINES[opts.tech]);
@@ -126,49 +85,49 @@ export function pickContextLine(
 ): string {
   switch (context) {
     case 'seed_life':
-      return pick(['新生命降临大地！', '快搭起帐篷生起篝火！', '火种重燃，部落有救了！']);
+      return pick(['✨新生!', '🔥燃火!']);
     case 'rain_grain':
-      return pick(['天降甘霖！枯田返青了！', '大雨浇灭山火，粮仓满啦！', '神明垂怜，不再挨饿！']);
+      return pick(['🌧甘霖!', '🌾返青!']);
     case 'heat_flame':
-      return pick(['暖流涌来，坚冰融化了！', '炉火猛涨，快趁热锻铁！', '热浪滚滚，小心干燥起火！']);
+      return pick(['🔥炉旺!', '☀升温!']);
     case 'chill':
-      return pick(['霜风骤降，山火熄灭了！', '海面冻成坦途，快列阵！', '天地冰清，焦躁平息']);
+      return pick(['❄霜降!', '🧊降温!']);
     case 'olive_pact':
-      return pick(['放下刀兵，两族缔结盟约！', '商队通好，共享丰年！', '同盟既立，共御强敌！']);
+      return pick(['🕊结盟!', '🤝停战!']);
     case 'forge_tech':
-      return pick(['铁炉开锻，步入新纪元！', '精钢利刃，城防焕然一新！', '工匠技艺大进！']);
+      return pick(['⚒铸铁!', '⚙跃迁!']);
     case 'war_horn':
-      return pick(['号角长鸣！全军出征夺地！', '战旗猎猎，踏平敌营！', '此战必胜！']);
+      return pick(['📯出征!', '⚔夺地!']);
     case 'hero_bless':
-      return pick(['圣辉加身！传奇领袖诞生！', '愿随英杰开创不世功业！', '金冠耀世，万军归心！']);
+      return pick(['👑英杰!', '✨金冠!']);
     case 'bolt':
-      return pick(['天罚降临！震慑四方！', '雷光淬体，电弧觉醒！', '轰隆——大地都在颤抖！']);
+      return pick(['⚡天罚!', '🌩雷鸣!']);
     case 'bridge':
-      return pick(['海底隆起新陆桥！', '天堑变通途，直通彼岸！', '移山填海的神迹！']);
+      return pick(['⛰造陆!', '🌉通途!']);
     case 'quake':
-      return pick(['地动山摇！大地裂开峡谷！', '山崩地裂，快撤离危房！', '裂谷深处露出闪亮矿脉！']);
+      return pick(['🌋地震!', '⛏矿脉!']);
     case 'tsunami':
-      return pick(['巨浪滔天！快往高地逃生！', '海啸吞没滩涂，沧海桑田！', '潮水退去，岸边满是沃泥！']);
+      return pick(['🌊海啸!', '💨撤高地!']);
     case 'plague':
-      return pick(['绿色毒雾漫过城邦！', '瘟疫爆发，速设隔离带！']);
+      return pick(['☣疫雾!', '⚠隔离!']);
     case 'phage':
-      return pick(['圣愈之光驱散瘟疫！', '病痛尽消，全族获抗体！']);
+      return pick(['💚痊愈!', '💉免疫!']);
     case 'mutagen':
-      return pick(['荧光孢子在泥土里扎根！', '菌毯蔓延，大地变色了！']);
+      return pick(['🍄孢子!', '🌿异变!']);
     case 'necropolis':
-      return pick(['古碑泛起幽蓝冥火！', '先烈英魂应召归来！']);
+      return pick(['👻招魂!', '🕯冥火!']);
     case 'cyber':
-      return pick(['天工尖塔升起，机械纪元降临！', '义体战士整装列阵！']);
+      return pick(['🤖机芯!', '🗼天工!']);
     case 'monolith':
-      return pick(['万世奇观落成！万邦来朝！', '宏伟圣碑直指苍穹！']);
+      return pick(['🏛奇观!', '👑朝拜!']);
     case 'unify':
-      return pick(['天下一统！恭贺大帝加冕！', '四海归一，盛世启幕！']);
+      return pick(['👑一统!', '🎉加冕!']);
     case 'alliance':
-      return pick(['唇亡齿寒，诸族结盟共抗霸主！', '蓝金盟旗升起，同舟共济！']);
+      return pick(['🕊合纵!', '🤝同盟!']);
     case 'mourn':
-      return pick(['🕯 默哀阵亡英灵，勿忘此役', '🕯 点起长明烛，告慰先烈']);
+      return pick(['🕯默哀', '🪦铭记']);
     case 'rebel':
-      return pick(['黑红叛旗升起！不服暴政！', '裂土独立！推翻旧主！', '苍穹之上并非神明，击碎天幕！']);
+      return pick(['🚩起义!', '⚔裂土!']);
   }
 }
 

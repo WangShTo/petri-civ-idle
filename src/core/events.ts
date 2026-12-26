@@ -1,5 +1,8 @@
+import { BIOMES, getFusionRecipe } from './biomes';
 import { MAP_BY_ID } from './config';
 import type {
+  AchievementId,
+  BiomeId,
   BuildingType,
   DishEventConfig,
   DishEventId,
@@ -28,6 +31,8 @@ export interface EventOutcomeContext {
   startWar?: { attacker: FactionId; defender: FactionId; reason: string };
   stopWar?: boolean;
   formAlliance?: { a: FactionId; b: FactionId };
+  fuseAllies?: { a: FactionId; b: FactionId };
+  freezeStraitSec?: number;
   advanceTech?: { faction: FactionId | 'all'; xp: number; forceMinStage?: TechStage };
   spawnHero?: { faction: FactionId };
   triggerQuake?: { faction?: FactionId };
@@ -40,7 +45,7 @@ export interface EventOutcomeContext {
   pacifyRiots?: boolean;
   mutateArea?: { faction: FactionId; to: MutationType; count: number };
   buildStructure?: { faction: FactionId; type: BuildingType };
-  unlockAchievement?: 'gold_vein_choice' | 'black_gold_rush' | 'hero_envoy' | 'sky_machine_drop' | 'spore_heresy' | 'ice_fire_clash' | 'ghost_whisper';
+  unlockAchievement?: AchievementId;
   logLine: string;
 }
 
@@ -394,25 +399,126 @@ export const DISH_EVENTS: Record<DishEventId, DishEventConfig> = {
   },
   diplo_sky_crack_whisper: {
     id: 'diplo_sky_crack_whisper',
-    title: '🔭 望远镜之谜：{F1}学者望见玻璃天幕',
+    title: '🔭 望远镜之谜：{F1}望见玻璃天幕',
     defaultChoiceId: 'hide_sky',
-    desc: '进入机械纪元的{F1}学者造出巨型望远镜，惊骇发现星辰之外竟是一层透明圆壁！',
+    desc: '{F1}机械学者望见星辰之外的圆壁，正猜疑造物主存在。',
     choices: [
-      { id: 'hide_sky', label: '赐予璀璨星海引导和平启航', effectSummary: '平息猜忌、指向[星海启航]和平结局 +◈95！' },
-      { id: 'tap_glass', label: '敲响天幕展示神威', effectSummary: '声望暴涨 +◈130，但唤醒反叛敌意（民怨 +24，逼近破壁终局！）' },
+      { id: 'hide_sky', label: '赐星海航图导和平', effectSummary: '◈+95 · 怨-18 · 指向星海启航' },
+      { id: 'tap_glass', label: '敲响天幕展示神威', effectSummary: '◈+135 · 怨+24 · 觉醒破壁叛乱' },
+    ],
+  },
+
+  // =========================================================================
+  // 6 NATURAL BIOME / CROSS-BIOME EVENTS + ALLIANCE TRAIT FUSION
+  // =========================================================================
+  biome_forest_wildfire_spread: {
+    id: 'biome_forest_wildfire_spread',
+    title: '🔥 林火越境：{B1}烈焰逼近{B2}',
+    chainLabel: '群系自然连锁',
+    isCrisis: true,
+    defaultChoiceId: 'joint_firebreak',
+    desc: '{F1}密林爆发山火，强风正把火舌卷向{F2}农田！',
+    choices: [
+      { id: 'joint_firebreak', label: '两族联手掘隔离带', effectSummary: '灭火 · 结盟 · ◈+55 · ★-10', costFaith: 10 },
+      { id: 'blame_war', label: '互相指责放火开战', effectSummary: '宣战 · 火焰蔓延 · ◈+58' },
+    ],
+  },
+  biome_mountain_meltwater: {
+    id: 'biome_mountain_meltwater',
+    title: '⛰🌊 高山融雪冲刷{F2}沃土',
+    chainLabel: '群系自然连锁',
+    defaultChoiceId: 'irrigate',
+    desc: '{F1}高山春雪急融，滚滚雪水奔涌灌入下游{F2}平原。',
+    choices: [
+      { id: 'irrigate', label: '筑渠化作千里沃田', effectSummary: '全图🌾+42 · 建农田 · ◈+52' },
+      { id: 'ore_wash', label: '淘洗山洪沙金铸兵', effectSummary: '★+32 · {F1}科技+30 · ◈+55' },
+    ],
+  },
+  biome_desert_sandstorm_oil: {
+    id: 'biome_desert_sandstorm_oil',
+    title: '🏜🛢 沙暴掀开{F1}黑金油田',
+    chainLabel: '群系自然奇遇',
+    defaultChoiceId: 'tap_oil',
+    desc: '狂暴沙尘暴吹散沙丘，裸露出漆黑粘稠的古代石油层！',
+    choices: [
+      { id: 'tap_oil', label: '立炼油厂冲刺蒸汽', effectSummary: '{F1}直逼蒸汽 · ◈+78 · 温+4°' },
+      { id: 'share_oil', label: '以黑金换{F2}粮草', effectSummary: '结盟 · 全图🌾+30 · ◈+64' },
+    ],
+  },
+  biome_tundra_ice_bridge: {
+    id: 'biome_tundra_ice_bridge',
+    title: '❄🧊 寒潮南下：海峡冰封成路',
+    chainLabel: '群系自然连锁',
+    isCrisis: true,
+    defaultChoiceId: 'ice_raid',
+    desc: '{F1}极地寒潮冻住海峡，原本隔海的军队可直接踏冰行军！',
+    choices: [
+      { id: 'ice_raid', label: '趁冰封跨海奇袭{F2}', effectSummary: '海封35秒 · 宣战 · ◈+66' },
+      { id: 'ice_trade', label: '开辟冰上毛皮商道', effectSummary: '海封35秒 · 结盟 · ★+28' },
+    ],
+  },
+  biome_plain_locust_plague: {
+    id: 'biome_plain_locust_plague',
+    title: '🌾🦗 沃野蝗群过境遮天蔽日',
+    chainLabel: '群系自然灾害',
+    isCrisis: true,
+    defaultChoiceId: 'forest_birds',
+    desc: '{F1}连片农田招来亿万蝗群，庄稼顷刻面临绝收！',
+    choices: [
+      { id: 'forest_birds', label: '借邻邦林鸟药草治蝗', effectSummary: '保粮+28🌾 · 结盟 · ★-10', costFaith: 10 },
+      { id: 'burn_fields', label: '焦土焚蝗绝后患', effectSummary: '粮-22🌾 · 科技+25 · ◈+48' },
+    ],
+  },
+  biome_drag_culture_clash: {
+    id: 'biome_drag_culture_clash',
+    title: '🌍 跨境碰撞：{B1}来客入{B2}',
+    chainLabel: '群系拖拽联动',
+    defaultChoiceId: 'exchange',
+    desc: '你亲手将{B1}族人送入{F1}（{B2}），异域技艺引发轰动！',
+    choices: [
+      { id: 'exchange', label: '传授异域技艺共荣', effectSummary: '{F1}科技+40 · 促结盟 · ◈+72' },
+      { id: 'clash', label: '理念冲突爆发械斗', effectSummary: '宣战 · 战意高涨 · ◈+64' },
+    ],
+  },
+  diplo_alliance_fusion: {
+    id: 'diplo_alliance_fusion',
+    title: '👑 文明合流：{FUSION}诞生！',
+    chainLabel: '结盟优势融合',
+    defaultChoiceId: 'deep_fusion',
+    desc: '{F1}（{B1}）与{F2}（{B2}）盟情深厚，愿融汇双方群系绝技！',
+    choices: [
+      { id: 'deep_fusion', label: '优势融合·铸混血强邦', effectSummary: '双群系特性叠加 · 双色战袍 · ◈+110' },
+      { id: 'loose_pact', label: '松散联邦·互通科技', effectSummary: '两族科技+35 · 民怨-20 · ★+36' },
     ],
   },
 };
 
-function bindNames(text: string, mapId: MapId, primary?: FactionId, secondary?: FactionId): string {
+function bindNames(
+  text: string,
+  mapId: MapId,
+  primary?: FactionId,
+  secondary?: FactionId,
+  biomes?: Record<FactionId, BiomeId>,
+): string {
   const cfg = MAP_BY_ID[mapId];
-  const f1 = cfg.factions.find((f) => f.id === primary)?.name ?? cfg.factions[0]?.name ?? '北境部';
-  const f2 =
-    cfg.factions.find((f) => f.id === secondary && f.id !== primary)?.name ??
-    cfg.factions.find((f) => f.id !== primary)?.name ??
-    cfg.factions[1]?.name ??
-    '邻邦';
-  return text.replace(/\{F1\}/g, f1).replace(/\{F2\}/g, f2);
+  const f1Id: FactionId = primary ?? cfg.factions[0]?.id ?? 'alpha';
+  const f2Id: FactionId =
+    secondary && secondary !== f1Id
+      ? secondary
+      : cfg.factions.find((f) => f.id !== f1Id)?.id ?? 'beta';
+  const f1 = cfg.factions.find((f) => f.id === f1Id)?.name ?? '北境部';
+  const f2 = cfg.factions.find((f) => f.id === f2Id)?.name ?? '邻邦';
+  const b1Id: BiomeId = biomes?.[f1Id] ?? 'plain';
+  const b2Id: BiomeId = biomes?.[f2Id] ?? 'mountain';
+  const b1 = BIOMES[b1Id].shortName;
+  const b2 = BIOMES[b2Id].shortName;
+  const fusion = getFusionRecipe(b1Id, b2Id).name;
+  return text
+    .replace(/\{F1\}/g, f1)
+    .replace(/\{F2\}/g, f2)
+    .replace(/\{B1\}/g, b1)
+    .replace(/\{B2\}/g, b2)
+    .replace(/\{FUSION\}/g, fusion);
 }
 
 export function resolveEventView(
@@ -420,22 +526,23 @@ export function resolveEventView(
   mapId: MapId,
   primary?: FactionId,
   secondary?: FactionId,
+  biomes?: Record<FactionId, BiomeId>,
 ): ResolvedEventView {
   const cfg = DISH_EVENTS[eventId];
   const visibleChoices = cfg.choices
     .filter((c) => !c.mapOnly || c.mapOnly === mapId)
     .map((c) => ({
       ...c,
-      label: bindNames(c.label, mapId, primary, secondary),
-      effectSummary: bindNames(c.effectSummary, mapId, primary, secondary),
+      label: bindNames(c.label, mapId, primary, secondary, biomes),
+      effectSummary: bindNames(c.effectSummary, mapId, primary, secondary, biomes),
     }));
   const rawTwist = cfg.mapTwists?.[mapId];
   return {
     id: cfg.id,
-    title: bindNames(cfg.title, mapId, primary, secondary),
-    desc: bindNames(cfg.desc, mapId, primary, secondary),
+    title: bindNames(cfg.title, mapId, primary, secondary, biomes),
+    desc: bindNames(cfg.desc, mapId, primary, secondary, biomes),
     chainLabel: cfg.chainLabel,
-    mapTwist: rawTwist ? bindNames(rawTwist, mapId, primary, secondary) : undefined,
+    mapTwist: rawTwist ? bindNames(rawTwist, mapId, primary, secondary, biomes) : undefined,
     primaryFaction: primary,
     secondaryFaction: secondary,
     choices: visibleChoices,
@@ -1006,12 +1113,132 @@ export function resolveDishEventOutcome(
         out.entropyDelta = 135;
         out.unrestDelta = 24;
         out.addStoryFlag = 'sky_awoken';
-        out.logLine = '天幕回响震醒了学者，反叛的种子悄悄生根！';
+        out.logLine = '天幕回响震醒学者，反叛暗潮涌动。';
       } else {
         out.entropyDelta = 96;
         out.unrestDelta = -18;
         out.setWeather = 'aurora';
-        out.logLine = '你为他们点亮星海航图，文明心怀感恩筹建远航方舟！';
+        out.logLine = '星海航图点亮，文明和平筹建方舟。';
+      }
+      break;
+
+    case 'biome_forest_wildfire_spread':
+      out.unlockAchievement = 'cross_biome_spark';
+      if (choiceId === 'joint_firebreak') {
+        out.faithDelta = -10;
+        out.entropyDelta = 58;
+        out.extinguishAllFires = true;
+        out.formAlliance = { a: primary, b: secondary };
+        out.triggerComboName = '🔥🤝 联手护林止火';
+        out.triggerComboColor = '#4ade80';
+        out.logLine = `${f1Name}与${f2Name}联手扑灭跨境林火并结盟！`;
+      } else {
+        out.entropyDelta = 60;
+        out.igniteWildfire = { faction: secondary };
+        out.startWar = { attacker: secondary, defender: primary, reason: '林火延烧' };
+        out.logLine = `林火烧毁农田，${f2Name}怒向${f1Name}宣战！`;
+      }
+      break;
+
+    case 'biome_mountain_meltwater':
+      out.unlockAchievement = 'cross_biome_spark';
+      if (choiceId === 'ore_wash') {
+        out.faithDelta = 32;
+        out.entropyDelta = 56;
+        out.advanceTech = { faction: primary, xp: 34 };
+        out.logLine = `${f1Name}借山洪淘得富矿，锻兵科技大进！`;
+      } else {
+        out.entropyDelta = 52;
+        out.addFood = { faction: 'all', amount: 42 };
+        out.buildStructure = { faction: secondary, type: 'farm' };
+        out.logLine = `高山雪水化作良田春汛，全境粮丰！`;
+      }
+      break;
+
+    case 'biome_desert_sandstorm_oil':
+      out.unlockAchievement = 'black_gold_rush';
+      if (choiceId === 'share_oil') {
+        out.entropyDelta = 64;
+        out.addFood = { faction: 'all', amount: 30 };
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `${f1Name}以荒漠黑金换粮，两族结成商盟！`;
+      } else {
+        out.entropyDelta = 78;
+        out.tempDelta = 4;
+        out.advanceTech = { faction: primary, xp: 60, forceMinStage: 2 };
+        out.buildStructure = { faction: primary, type: 'refinery' };
+        out.addStoryFlag = 'oil_steam';
+        out.triggerComboName = '🏜🛢 荒漠黑金觉醒';
+        out.triggerComboColor = '#f59e0b';
+        out.logLine = `${f1Name}建起荒漠炼油厂，率先轰鸣蒸汽！`;
+      }
+      break;
+
+    case 'biome_tundra_ice_bridge':
+      out.unlockAchievement = 'cross_biome_spark';
+      out.freezeStraitSec = 36;
+      out.tempDelta = -8;
+      if (choiceId === 'ice_trade') {
+        out.faithDelta = 28;
+        out.entropyDelta = 58;
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `海峡冰封成商道，${f1Name}与${f2Name}踏冰通商！`;
+      } else {
+        out.entropyDelta = 66;
+        out.startWar = { attacker: primary, defender: secondary, reason: '踏冰南下' };
+        out.triggerComboName = '❄⚔ 冰封海峡远征';
+        out.triggerComboColor = '#38bdf8';
+        out.logLine = `极地军趁海面结冰，直扑${f2Name}海岸！`;
+      }
+      break;
+
+    case 'biome_plain_locust_plague':
+      out.unlockAchievement = 'cross_biome_spark';
+      if (choiceId === 'forest_birds') {
+        out.faithDelta = -10;
+        out.entropyDelta = 54;
+        out.addFood = { faction: primary, amount: 28 };
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `${f2Name}林鸟助阵灭蝗，两族情谊深厚！`;
+      } else {
+        out.entropyDelta = 48;
+        out.addFood = { faction: primary, amount: -22 };
+        out.advanceTech = { faction: primary, xp: 28 };
+        out.logLine = `${f1Name}焚田灭蝗，痛定思痛改良农具。`;
+      }
+      break;
+
+    case 'biome_drag_culture_clash':
+      out.unlockAchievement = 'cross_biome_spark';
+      if (choiceId === 'exchange') {
+        out.entropyDelta = 72;
+        out.advanceTech = { faction: primary, xp: 42 };
+        out.formAlliance = { a: primary, b: secondary };
+        out.triggerComboName = '🌍✨ 跨群系技艺交融';
+        out.triggerComboColor = '#38bdf8';
+        out.logLine = `异域来客传授群系绝技，${f1Name}科技跃升！`;
+      } else {
+        out.entropyDelta = 64;
+        out.startWar = { attacker: primary, defender: secondary, reason: '异域摩擦' };
+        out.logLine = `群系理念冲突点燃火药桶，两族交兵！`;
+      }
+      break;
+
+    case 'diplo_alliance_fusion':
+      if (choiceId === 'deep_fusion') {
+        out.entropyDelta = 110;
+        out.unrestDelta = -10;
+        out.fuseAllies = { a: primary, b: secondary };
+        out.unlockAchievement = 'biome_fusion';
+        out.triggerComboName = '👑 文明合流·双系融合！';
+        out.triggerComboColor = '#fde047';
+        out.logLine = `${f1Name}与${f2Name}优势合流，铸就双色混血强邦！`;
+      } else {
+        out.faithDelta = 36;
+        out.entropyDelta = 74;
+        out.unrestDelta = -20;
+        out.advanceTech = { faction: 'all', xp: 35 };
+        out.logLine = `${f1Name}与${f2Name}结成松散科技联邦，和平共荣。`;
       }
       break;
   }

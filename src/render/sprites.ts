@@ -1,4 +1,5 @@
-import type { BuildingType, DropperId, MutationType } from '../core/types';
+import type { BiomeOutfitPalette } from '../core/biomes';
+import type { BiomeId, BuildingType, DropperId, MutationType } from '../core/types';
 
 export interface PixelSprite {
   rows: string[];
@@ -44,6 +45,68 @@ export function drawSprite(
   const oy = center ? Math.round(y - dh / 2) : Math.round(y);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, ox, oy, dw, dh);
+}
+
+/**
+ * Draw a biome-costumed mortal citizen sprite (plain/forest/mountain/desert/tundra + fused dual-tone armor/cloak!)
+ * Cached per (mutation, biome, fusedBiome) so it costs 0 per-frame allocation.
+ */
+export function drawBiomeCitizenSprite(
+  ctx: CanvasRenderingContext2D,
+  mutation: MutationType,
+  biome: BiomeId,
+  fusedBiome: BiomeId | null,
+  outfit: BiomeOutfitPalette,
+  x: number,
+  y: number,
+  scale = 2,
+): void {
+  if (mutation !== 'primitive' && mutation !== 'oil_worker' && mutation !== 'zealot') {
+    drawSprite(ctx, `cit_${mutation}`, CITIZEN_SPRITES[mutation], x, y, scale, true);
+    return;
+  }
+  const key = `cit_bio_${mutation}_${biome}_${fusedBiome ?? 'none'}`;
+  const base = CITIZEN_SPRITES[mutation];
+  let sprite: PixelSprite;
+  if (mutation === 'primitive') {
+    sprite = {
+      rows: [
+        '..ggg...',
+        '.gGGGg..',
+        '.sssss..',
+        '.sksks..',
+        '.ztttz..',
+        '.tTTTT..',
+        '.tTTTT..',
+        '..tTTt..',
+        '..b..b..',
+      ],
+      palette: {
+        g: outfit.hat,
+        G: outfit.hatHi,
+        s: '#fcd39d',
+        k: '#1e1b4b',
+        t: outfit.robe,
+        T: outfit.robeHi,
+        z: outfit.trim,
+        b: '#334155',
+      },
+    };
+  } else {
+    sprite = {
+      rows: base.rows,
+      palette: {
+        ...base.palette,
+        m: outfit.hat,
+        M: outfit.hatHi,
+        i: outfit.robe,
+        I: outfit.robeHi,
+        y: outfit.trim,
+        Y: outfit.trim,
+      },
+    };
+  }
+  drawSprite(ctx, key, sprite, x, y, scale, true);
 }
 
 export const CITIZEN_SPRITES: Record<MutationType, PixelSprite> = {
@@ -458,6 +521,18 @@ export const EXTRA_SPRITES = {
   map_icon: {
     rows: ['.ggbbgg.', 'gGGbbGGg', 'gGbbbbGg', 'gGGbbGGg', '.ggbbgg.'],
     palette: { g: '#22c55e', G: '#86efac', b: '#0284c7' },
+  },
+  mountain_rock: {
+    rows: ['...ww...', '..wWWw..', '.mMMMMm.', 'mMMmmMMm', 'dmmmmmd.'],
+    palette: { w: '#e2e8f0', W: '#f8fafc', m: '#64748b', M: '#94a3b8', d: '#334155' },
+  },
+  wheat: {
+    rows: ['.y..y...', 'yY.yY.y.', '.y..y.Y.', '.g..g.g.', '.gggggg.'],
+    palette: { y: '#ca8a04', Y: '#fde047', g: '#65a30d' },
+  },
+  cactus: {
+    rows: ['..gg....', '.gGg..g.', 'ggGg.gGg', 'g.gGgG.g', '..gGGg..', '..gGGg..'],
+    palette: { g: '#15803d', G: '#4ade80' },
   },
 };
 

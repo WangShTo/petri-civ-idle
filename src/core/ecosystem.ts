@@ -1,3 +1,4 @@
+import { BIOMES, getFactionBiomeStats } from './biomes';
 import { ERAS, LAWS, MAP_BY_ID, TECH_STAGE_NAMES } from './config';
 import type { DishTerrain } from './terrain';
 import type {
@@ -67,7 +68,8 @@ export function getFactionCapacity(d: DishSlotState, fac: FactionId, hasExpansio
   const huts = d.buildings.filter((b) => b.faction === fac && b.type === 'hut').length;
   const farms = d.buildings.filter((b) => b.faction === fac && b.type === 'farm').length;
   const territories = (Object.values(d.factionTerritory) as FactionId[]).filter((owner) => owner === fac).length;
-  const base = 5 + huts * 3 + farms * 2 + territories * 4 + fertLv * 2;
+  const bio = getFactionBiomeStats(d, fac);
+  const base = (6 + huts * 3 + farms * 2 + territories * 4 + fertLv * 2) * (0.75 + bio.foodMult * 0.25);
   return Math.round(base * (hasExpansionLaw ? 1.4 : 1));
 }
 
@@ -255,75 +257,39 @@ export function computeLiveStatus(d: DishSlotState, ter: DishTerrain): string {
   const m = d.mapId;
   if (d.extinctionTimer > 0) {
     const left = Math.max(0, 6.5 - d.extinctionTimer).toFixed(1);
-    return `☠ 灭绝倒计时 ${left}s！世界已无活人，快点[生灵]播撒火种！`;
+    return `☠ 灭绝 ${left}s · 速播生灵`;
   }
   if (d.rebellion.active) {
-    return `🚨 破壁反击！点选[擦除]划掉飞碟与炮台，压制 ${Math.round(d.rebellion.progress * 100)}%`;
+    return `🚨 破壁压制 ${Math.round(d.rebellion.progress * 100)}%`;
   }
-  if (d.tsunamis.length > 0) {
-    return '🌊 大海啸正横扫海岸，永久重塑滩涂地形！';
-  }
+  if (d.tsunamis.length > 0) return '🌊 海啸袭岸';
+  if (d.iceStraitTimer > 0) return `🧊 海峡冰封 ${Math.ceil(d.iceStraitTimer)}s`;
 
   const alerts: string[] = [];
   const infectedCount = d.citizens.filter((c) => c.infected > 0).length;
-  if (d.fires.length > 0) alerts.push(`🔥山火蔓延(${d.fires.length}处)`);
-  if (infectedCount > 0) alerts.push(`☣瘟疫传染(${infectedCount}人)`);
-  if (d.famineActive) {
-    const starvingFac = ter.activeFactions.find((f) => d.factionAlive[f] && d.factionFood[f] <= 5);
-    alerts.push(starvingFac ? `🌾${getFactionName(m, starvingFac)}饥荒断粮` : '🌾全世闹饥荒');
-  }
+  if (d.fires.length > 0) alerts.push(`🔥山火×${d.fires.length}`);
+  if (infectedCount > 0) alerts.push(`☣瘟疫×${infectedCount}`);
+  if (d.famineActive) alerts.push('🌾饥荒');
   if (d.activeWar) {
-    const a = getFactionName(m, d.activeWar.attacker);
-    const b = getFactionName(m, d.activeWar.defender);
-    alerts.push(`⚔${a}正攻打${b}`);
+    alerts.push(`⚔${getFactionName(m, d.activeWar.attacker)}攻${getFactionName(m, d.activeWar.defender)}`);
   }
-  if (d.rebelFaction) {
-    alerts.push(`🏴${getFactionName(m, d.rebelFaction)}叛军裂土起义`);
-  } else if (d.riotActive) {
-    alerts.push('✊怒民举火暴动');
-  }
-  if (d.overcrowded && alerts.length < 2) {
-    alerts.push('🏘人口挤爆触发土地矛盾');
-  }
-  if (d.floodTimer > 0 && alerts.length < 2) {
-    alerts.push('🌊暴雨洪涝淹田');
-  }
+  if (d.rebelFaction) alerts.push(`🚩叛军起义`);
+  else if (d.riotActive) alerts.push('💢暴动');
+  if (d.overcrowded && alerts.length < 2) alerts.push('🏘爆满');
 
-  if (alerts.length > 0) {
-    return `⚠ 告急：${alerts.slice(0, 2).join('；')}！`;
-  }
+  if (alerts.length > 0) return alerts.slice(0, 2).join(' · ');
+  if (d.mourningTimer > 0) return '🕯 围碑哀悼';
+  if (d.celebrationTimer > 0) return '🎉 举邦欢庆';
 
-  if (d.mourningTimer > 0) {
-    return '🕯 战火暂歇，幸存族人正聚于墓碑前点烛哀悼阵亡英灵…';
-  }
-  if (d.celebrationTimer > 0) {
-    return '🎉 全邦举火放烟花欢庆胜利与太平盛世！';
-  }
-
-  const livingFacs = ter.activeFactions.filter((f) => d.factionAlive[f]);
   const bestTech = getHighestTech(d, ter.activeFactions);
   const techTag = TECH_STAGE_NAMES[bestTech];
   if (d.unifiedBy) {
-    return `👑 ${getFactionName(m, d.unifiedBy)}已一统天下(${techTag})，民怨 ${Math.round(d.unrest)}% · 谨防盛极生变。`;
+    const bio = BIOMES[d.factionBiomes[d.unifiedBy] ?? 'plain'];
+    return `👑 ${bio.icon}${getFactionName(m, d.unifiedBy)}一统 · ${techTag}`;
   }
-
   const alliances = countAlliances(d, ter.activeFactions);
-  if (alliances > 0) {
-    return `🕊 ${alliances}组部落结盟通商(${techTag})，农耕与技艺稳步演进。`;
-  }
-
-  const farming = d.citizens.filter((c) => c.state === 'forage').length;
-  const building = d.citizens.filter((c) => c.state === 'build').length;
-  const trading = d.citizens.filter((c) => c.state === 'trade').length + d.boats.length;
-  const f0 = livingFacs[0] ? getFactionName(m, livingFacs[0]) : '部落';
-  const parts: string[] = [];
-  if (farming >= 2) parts.push('耕田屯粮');
-  if (building >= 1) parts.push('筑城扩建');
-  if (trading >= 1) parts.push('跨邦通商');
-  if (parts.length === 0) {
-    return `${f0}等 ${livingFacs.length} 族处于【${techTag}】阶段，正在开荒发展。`;
-  }
-  return `${f0}等族【${techTag}】正忙于${parts.slice(0, 2).join('与')}。`;
+  if (alliances > 0) return `🕊 ${alliances}组同盟 · ${techTag}`;
+  return `🌍 多群系演化 · ${techTag}`;
 }
 
 /**

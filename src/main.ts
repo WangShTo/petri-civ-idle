@@ -40,6 +40,17 @@ function bootstrap(): void {
     engine.onDishPointerUp(p.x, p.y, p.pointerType);
   });
 
+  adapter.onWheel?.((deltaY, x, y) => {
+    if (renderer.isOverlayBlockingDish()) return;
+    const factor = deltaY < 0 ? 1.16 : 1 / 1.16;
+    engine.zoomCameraBy(factor, x, y);
+  });
+
+  adapter.onPinch?.((scaleFactor, cx, cy) => {
+    if (renderer.isOverlayBlockingDish()) return;
+    engine.zoomCameraBy(scaleFactor, cx, cy);
+  });
+
   // Expose tiny debug hook for automated QA & quick testing of late stages
   (window as unknown as Record<string, unknown>).__PETRI_GAME__ = {
     engine,
