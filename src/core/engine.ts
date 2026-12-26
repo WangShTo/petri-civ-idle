@@ -4,6 +4,7 @@ import { BIOMES, defaultFactionBiomesForMap, getFusionRecipe } from './biomes';
 import {
   ACHIEVEMENT_BY_ID,
   ACHIEVEMENTS,
+  DEFAULT_MAP_ID,
   DEFAULT_UNLOCKED_DROPPERS,
   DROPPER_BY_ID,
   DROPPERS,
@@ -31,6 +32,8 @@ import {
   setRelation,
 } from './ecosystem';
 import { DISH_EVENTS, resolveDishEventOutcome, resolveEventView } from './events';
+import { createRunLegacy, findLegacySite, readRunLegacy } from './legacy';
+import { answerVillagePrayer, updateVillagePrayer } from './prayers';
 import { launchCrossFactionBoat, spawnFireSpot, tickDishSimulation, type SimHost } from './simulation';
 import { DishTerrain, WORLD_HALF, WORLD_RADIUS, WORLD_SIZE } from './terrain';
 import type {
@@ -46,6 +49,7 @@ import type {
   DropperId,
   EndingType,
   FactionId,
+  FireSpot,
   GameState,
   InspectTarget,
   InteractionMode,
@@ -58,6 +62,7 @@ import type {
   ParticleKind,
   RebelUfo,
   ResolvedEventView,
+  RunLegacy,
   SeasonType,
   SpeedMultiplier,
   TechStage,
@@ -69,6 +74,8 @@ const META_STORAGE_KEY = 'petri_civ_meta_v2';
 const MAX_BUILDINGS = 84;
 const MAX_ORBS = 36;
 const MAX_PARTICLES = 150;
+const LEGACY_DISCOVERY_TIME = 10;
+export const TUTORIAL_RESCUE_RADIUS = 24;
 
 export interface DishTransform {
   cx: number;
@@ -126,16 +133,17 @@ export class GameEngine implements SimHost {
   private usedHeatThisRun = false;
   private usedChillThisRun = false;
   private glassTapWindow = 0;
+  private openingRescue: { farm: Building; fire: FireSpot } | null = null;
 
   constructor(adapter: PlatformAdapter, sfx: SfxManager) {
     this.adapter = adapter;
     this.sfx = sfx;
     this.meta = this.loadMeta();
-    // Always launch into a random map (instead of fixed single map)!
-    const startMap = this.pickRandomMapId();
-    this.terrain = new DishTerrain(startMap);
-    this.state = this.createInitialState(startMap);
+    this.terrain = new DishTerrain(DEFAULT_MAP_ID);
+    this.state = this.createInitialState(DEFAULT_MAP_ID);
     this.seedDish(this.activeDish(), this.terrain);
+    this.startOpeningRescue();
+    this.placeLegacySite();
     this.syncActiveDishToState();
   }
 
@@ -170,6 +178,7 @@ export class GameEngine implements SimHost {
       labPoints: 0,
       metaUpgrades: this.emptyMetaUpgrades(),
       hallOfFame: [],
+      legacy: null,
     };
     try {
       const p = this.adapter.loadStorage<Partial<MetaProgress> | null>(META_STORAGE_KEY, null);
@@ -206,6 +215,7 @@ export class GameEngine implements SimHost {
         labPoints: typeof p.labPoints === 'number' ? p.labPoints : 0,
         metaUpgrades: savedMeta,
         hallOfFame: Array.isArray(p.hallOfFame) ? p.hallOfFame.slice(0, 10) : [],
+        legacy: readRunLegacy(p.legacy),
       };
     } catch {
       return fallback;
@@ -228,6 +238,7 @@ export class GameEngine implements SimHost {
       labPoints: this.state.labPoints,
       metaUpgrades: { ...this.state.metaUpgrades },
       hallOfFame: [...this.state.hallOfFame],
+      legacy: this.meta.legacy,
     };
     this.adapter.saveStorage(META_STORAGE_KEY, this.meta);
   }
@@ -247,7 +258,9 @@ export class GameEngine implements SimHost {
       labPoints: 0,
       metaUpgrades: this.emptyMetaUpgrades(),
       hallOfFame: [],
+      legacy: null,
     };
+    for (const dish of this.state.dishes) dish.legacySite = null;
     this.adapter.saveStorage(META_STORAGE_KEY, this.meta);
     this.state.unlockedAchievements = [];
     this.state.unlockedDroppers = [...DEFAULT_UNLOCKED_DROPPERS];
@@ -342,6 +355,11 @@ export class GameEngine implements SimHost {
       decreeBeam: null,
       activeWar: null,
       fires: [],
+      prayer: null,
+      prayerCooldown: 0,
+      legacySite: null,
+      followedFaction: null,
+      milestones: [],
       floodTimer: 0,
       famineActive: false,
       plagueActive: false,
@@ -727,6 +745,13 @@ export class GameEngine implements SimHost {
     this.state.inspectTarget = target;
   }
 
+  toggleFollowFaction(faction: FactionId): void {
+    const dish = this.activeDish();
+    if (!dish.factionAlive[faction]) return;
+    dish.followedFaction = dish.followedFaction === faction ? null : faction;
+    this.sfx.playTap();
+  }
+
   private clampCamera(): void {
     const z = Math.max(1.0, Math.min(2.6, this.state.camZoom));
     this.state.camZoom = z;
@@ -783,19 +808,56 @@ export class GameEngine implements SimHost {
   }
 
   // ---- Interactive 4-Step Onboarding Tutorial ----
+  get openingRescueSite(): Readonly<{ x: number; y: number }> | null {
+    return this.openingRescue?.fire ?? null;
+  }
+
+  get tutorialDropper(): DropperId | null {
+    if (this.state.tutorialStep === 1) return this.openingRescue ? 'rain_grain' : 'seed_life';
+    if (this.state.tutorialStep === 2) return this.openingRescue ? 'seed_life' : 'rain_grain';
+    return null;
+  }
+
+  private startOpeningRescue(): void {
+    const d = this.activeDish();
+    if (this.state.tutorialStep !== 1 || d.mapId !== DEFAULT_MAP_ID) return;
+    const farm = d.buildings.find((b) => b.faction === 'beta' && b.type === 'farm');
+    if (!farm) return;
+    const fire = spawnFireSpot(this, d, this.terrain, farm.x, farm.y);
+    if (!fire) return;
+
+    fire.tutorial = true;
+    farm.hp = Math.round(farm.maxHp * 0.45);
+    this.openingRescue = { farm, fire };
+  }
+
+  private clearOpeningRescue(): void {
+    if (!this.openingRescue) return;
+    const { farm, fire } = this.openingRescue;
+    const d = this.activeDish();
+    const fireIndex = d.fires.indexOf(fire);
+    if (fireIndex >= 0) {
+      d.fires.splice(fireIndex, 1);
+      farm.hp = farm.maxHp;
+    }
+    this.openingRescue = null;
+  }
+
   advanceTutorial(): void {
-    this.sfx.playTap();
     if (this.state.tutorialStep === 0) return;
+    if (this.state.tutorialStep === 1 && this.openingRescue?.fire.tutorial) return;
+    this.sfx.playTap();
     if (this.state.tutorialStep < 4) {
       this.state.tutorialStep += 1;
       if (this.state.tutorialStep === 1 || this.state.tutorialStep === 2) this.state.dockPage = 0;
-      if (this.state.tutorialStep === 3) {
+      if (this.state.tutorialStep === 3 || (this.state.tutorialStep === 2 && this.openingRescue)) {
         this.state.selectedDropper = null;
         this.state.interactionMode = 'hand';
         this.state.activeDrawer = 'none';
       }
     } else {
       // Step 4 finish -> grant creator gift!
+      this.clearOpeningRescue();
       this.state.tutorialStep = 0;
       this.state.faith += 30;
       this.state.lifetimeFaith += 30;
@@ -806,12 +868,14 @@ export class GameEngine implements SimHost {
 
   skipTutorial(): void {
     this.sfx.playTap();
+    this.clearOpeningRescue();
     this.state.tutorialStep = 0;
     this.saveMeta();
   }
 
   restartTutorial(): void {
     this.sfx.playTap();
+    this.clearOpeningRescue();
     this.state.activeDrawer = 'none';
     this.state.guideModalOpen = false;
     this.state.dockPage = 0;
@@ -846,6 +910,7 @@ export class GameEngine implements SimHost {
     if (index < 0 || index >= this.state.dishes.length) return;
     if (index === this.state.activeDishIndex) return;
     this.sfx.playTap();
+    this.clearOpeningRescue();
     this.state.activeDishIndex = index;
     const d = this.activeDish();
     this.terrain.generate(d.mapId, d.terrainMods, d.factionBiomes);
@@ -868,6 +933,7 @@ export class GameEngine implements SimHost {
     if (this.state.dishes.length >= 3) return;
     const cost = this.getNewDishCost();
     if (!this.spendFaith(cost)) return;
+    this.clearOpeningRescue();
     const newIdx = this.state.dishes.length;
     const slot = this.createDishSlot(newIdx, mapId);
     this.terrain.generate(mapId, slot.terrainMods, slot.factionBiomes);
@@ -889,16 +955,19 @@ export class GameEngine implements SimHost {
     this.sfx.playTap();
     this.usedHeatThisRun = false;
     this.usedChillThisRun = false;
-    const targetMap = mapOverride ?? this.pickRandomMapId(this.activeDish().mapId);
+    const targetMap = mapOverride ?? DEFAULT_MAP_ID;
     if (incrementRuns) this.state.totalRuns += 1;
     const keepTut = this.state.tutorialStep;
     const fresh = this.createInitialState(targetMap);
     fresh.tutorialStep = keepTut > 0 ? 1 : 0;
     fresh.totalRuns = this.state.totalRuns;
     fresh.muted = this.state.muted;
+    this.openingRescue = null;
     Object.assign(this.state, fresh);
     this.terrain.generate(targetMap, [], this.activeDish().factionBiomes);
     this.seedDish(this.activeDish(), this.terrain);
+    this.startOpeningRescue();
+    this.placeLegacySite();
     this.syncActiveDishToState();
     if (!this.state.mapsPlayed.includes(targetMap)) this.state.mapsPlayed.push(targetMap);
     if (this.state.mapsPlayed.length >= 3) this.unlockAchievement('world_wanderer');
@@ -983,7 +1052,9 @@ export class GameEngine implements SimHost {
   getActiveEventView(): ResolvedEventView | null {
     const d = this.activeDish();
     if (!d.activeEvent) return null;
-    return resolveEventView(d.activeEvent, d.mapId, d.activeEventPrimaryFaction, d.activeEventSecondaryFaction, d.factionBiomes);
+    const view = resolveEventView(d.activeEvent, d.mapId, d.activeEventPrimaryFaction, d.activeEventSecondaryFaction, d.factionBiomes);
+    if (d.activeEvent === 'legacy_ruins' && this.meta.legacy) view.title = this.meta.legacy.name;
+    return view;
   }
 
   getVisibleEventChoices(): DishEventChoice[] {
@@ -1085,6 +1156,7 @@ export class GameEngine implements SimHost {
   }
 
   selectDropper(id: DropperId | null, closeDrawer = true): void {
+    if (id && this.openingRescue && this.state.tutorialStep === 1 && id !== 'rain_grain') return;
     if (id !== null && !this.isDropperUnlocked(id)) {
       const cfg = DROPPER_BY_ID[id];
       const achTitle = cfg.unlockAchId ? ACHIEVEMENT_BY_ID[cfg.unlockAchId]?.title : `第 ${(cfg.unlockEra ?? 1) + 1} 时代`;
@@ -1343,6 +1415,65 @@ export class GameEngine implements SimHost {
   }
 
   // ---- Event Handling ----
+  get nextRunLegacy(): Readonly<RunLegacy> | null {
+    return this.meta.legacy;
+  }
+
+  get visibleLegacySite(): DishSlotState['legacySite'] {
+    const dish = this.activeDish();
+    return this.state.tutorialStep === 0 && dish.timeSec >= LEGACY_DISCOVERY_TIME ? dish.legacySite : null;
+  }
+
+  private placeLegacySite(): void {
+    const dish = this.activeDish();
+    if (dish.slotIndex === 0 && this.meta.legacy) dish.legacySite = findLegacySite(dish, this.terrain);
+  }
+
+  openLegacySite(): boolean {
+    const site = this.visibleLegacySite;
+    const dish = this.activeDish();
+    if (!site || !this.meta.legacy || dish.activeEvent) return false;
+    const faction = dish.factionTerritory[this.terrain.factionAt(site.x, site.y)];
+    const recipient = dish.factionAlive[faction] ? faction : this.terrain.activeFactions.find((id) => dish.factionAlive[id]);
+    if (!recipient) return false;
+    dish.activeEvent = 'legacy_ruins';
+    dish.activeEventPrimaryFaction = recipient;
+    dish.activeEventSecondaryFaction = undefined;
+    this.state.inspectTarget = null;
+    this.sfx.playTap();
+    this.syncActiveDishToState();
+    return true;
+  }
+
+  equipPrayerMiracle(): boolean {
+    const prayer = this.activeDish().prayer;
+    if (!prayer || this.state.tutorialStep !== 0) return false;
+    if (this.state.selectedDropper !== 'rain_grain') this.selectDropper('rain_grain');
+    return true;
+  }
+
+  get quietPactFaction(): FactionId | null {
+    const dish = this.activeDish();
+    if (this.state.tutorialStep > 0 || dish.timeSec < 12 || dish.prayer || dish.famineActive ||
+        dish.activeWar || dish.pendingEventBanner || this.state.faith < this.getDropperCost('olive_pact')) return null;
+    const living = this.terrain.activeFactions.filter((id) => dish.factionAlive[id]);
+    const eligible = living.filter((id) => {
+      const p = this.terrain.factionCenters[id];
+      return this.terrain.isWalkable(p.x, p.y, false) &&
+        dish.factionTerritory[this.terrain.factionAt(p.x, p.y)] === id &&
+        living.some((other) => other !== id && getRelation(dish, id, other) !== 'allied');
+    });
+    return dish.followedFaction && eligible.includes(dish.followedFaction)
+      ? dish.followedFaction
+      : eligible[0] ?? null;
+  }
+
+  equipPactOpportunity(): boolean {
+    if (!this.quietPactFaction) return false;
+    if (this.state.selectedDropper !== 'olive_pact') this.selectDropper('olive_pact');
+    return true;
+  }
+
   openPendingEvent(): void {
     const d = this.activeDish();
     if (!d.pendingEventBanner) return;
@@ -1360,7 +1491,8 @@ export class GameEngine implements SimHost {
     const evId = d.activeEvent;
     const cfg = DISH_EVENTS[evId];
     const ch = cfg.choices.find((c) => c.id === choiceId);
-    if (ch?.costFaith && this.state.faith < ch.costFaith) {
+    if (!ch) return;
+    if (ch.costFaith && this.state.faith < ch.costFaith) {
       this.pushInfoToast(`需要 ${ch.costFaith}★ 神恩`, 'warn');
       return;
     }
@@ -1466,7 +1598,7 @@ export class GameEngine implements SimHost {
       }
     }
     if (outcome.buildStructure) {
-      const pt = ter.pickPointInFaction(outcome.buildStructure.faction);
+      const pt = (eventId === 'legacy_ruins' && d.legacySite) || ter.pickPointInFaction(outcome.buildStructure.faction);
       this.spawnBuildingIn(d, outcome.buildStructure.type, outcome.buildStructure.faction, pt.x, pt.y);
     }
     if (outcome.unlockAchievement) this.unlockAchievement(outcome.unlockAchievement);
@@ -1478,7 +1610,16 @@ export class GameEngine implements SimHost {
     d.eventsResolvedCount += 1;
     if (d.eventsResolvedCount >= 5) this.unlockAchievement('fate_weaver');
     d.activeEvent = null;
-    pushChronicleEntry(d, outcome.logLine, 'info');
+    pushChronicleEntry(d, outcome.logLine, 'info', eventId === 'legacy_ruins' ? {
+      kind: 'legacy',
+      factions: [p1],
+      text: choiceId === 'restore_granary' ? '你让前代遗址重新长出农田' : '你从前代遗址找回了失传的技艺',
+    } : undefined);
+    if (eventId === 'legacy_ruins') {
+      d.legacySite = null;
+      this.meta.legacy = null;
+      this.saveMeta();
+    }
     this.sfx.playTap();
     this.syncActiveDishToState();
   }
@@ -1940,6 +2081,16 @@ export class GameEngine implements SimHost {
 
   private applyDropper(id: DropperId, wx: number, wy: number): void {
     const d = this.activeDish();
+    const rescue = this.state.tutorialStep === 1 ? this.openingRescue : null;
+    if (rescue && id === 'rain_grain') {
+      const { fire } = rescue;
+      if (Math.hypot(wx - fire.x, wy - fire.y) > TUTORIAL_RESCUE_RADIUS) {
+        this.addFloatingTextIn(d, wx, wy - 6, '点蓝圈内的农田', '#7dd3fc');
+        return;
+      }
+      wx = fire.x;
+      wy = fire.y;
+    }
     const cost = this.getDropperCost(id);
     if (this.state.dropperCooldowns[id] > 0) {
       this.addFloatingTextIn(d, wx, wy - 6, '冷却中', '#94a3b8');
@@ -1975,7 +2126,7 @@ export class GameEngine implements SimHost {
         this.addEntropyIn(d, 8, landPt.x, landPt.y);
         this.addSpeechBubbleIn(d, landPt.x, landPt.y - 8, pickContextLine('seed_life'));
         this.unlockAchievement('genesis_spark');
-        if (this.state.tutorialStep === 1) {
+        if (this.tutorialDropper === id) {
           this.addFaithIn(d, 8, landPt.x, landPt.y - 10, true);
           this.advanceTutorial();
         }
@@ -1988,6 +2139,10 @@ export class GameEngine implements SimHost {
         const radius = 38 * (1 + rainLv * 0.25);
         const foodAmt = Math.round(36 * (1 + rainLv * 0.25));
         const wasEmergency = d.famineActive || d.fires.length > 0 || d.temperature >= 42;
+        const prayer = d.prayer;
+        const answersPrayer = prayer && (prayer.kind === 'fire'
+          ? d.fires.some((fire) => fire.id === prayer.fireId && Math.hypot(fire.x - landPt.x, fire.y - landPt.y) <= radius)
+          : prayer.faction === fac);
 
         d.factionFood[fac] = Math.min(180, d.factionFood[fac] + foodAmt);
         for (const f of this.terrain.activeFactions) {
@@ -1999,6 +2154,13 @@ export class GameEngine implements SimHost {
         d.fires = d.fires.filter((f) => Math.hypot(f.x - landPt.x, f.y - landPt.y) > radius);
         const putOut = beforeF - d.fires.length;
         if (putOut > 0) this.state.stats.firesExtinguished += putOut;
+
+        if (answersPrayer) {
+          answerVillagePrayer(d, prayer);
+          this.addFaithIn(d, 6, prayer.x, prayer.y, true);
+          this.spawnBurstIn(d, prayer.x, prayer.y, '#fde68a', 7, 'spark');
+          this.addFloatingTextIn(d, prayer.x, prayer.y + 10, '祈愿已应 · 士气提升', '#fef08a');
+        }
 
         for (const c of d.citizens) {
           if (Math.hypot(c.x - landPt.x, c.y - landPt.y) <= radius) {
@@ -2023,7 +2185,12 @@ export class GameEngine implements SimHost {
         } else {
           this.addEntropyIn(d, 14, landPt.x, landPt.y);
         }
-        if (this.state.tutorialStep === 2) {
+        if (rescue) {
+          rescue.fire.tutorial = false;
+          rescue.farm.hp = rescue.farm.maxHp;
+          pushChronicleEntry(d, '你降下甘霖，熔炉右岸的山火熄灭，农田重获生机。', 'good');
+        }
+        if (this.tutorialDropper === id) {
           this.addFaithIn(d, 10, landPt.x, landPt.y - 12, true);
           this.advanceTutorial();
         }
@@ -2460,7 +2627,9 @@ export class GameEngine implements SimHost {
     if (d.activeWar && ((d.activeWar.attacker === a && d.activeWar.defender === b) || (d.activeWar.attacker === b && d.activeWar.defender === a))) {
       d.activeWar = null;
     }
-    pushChronicleEntry(d, `🕊 缔结同盟：${getFactionName(d.mapId, a)}与${getFactionName(d.mapId, b)}立下盟约！`, 'good');
+    const alliance = `${getFactionName(d.mapId, a)}与${getFactionName(d.mapId, b)}立下盟约`;
+    pushChronicleEntry(d, `🕊 缔结同盟：${alliance}！`, 'good', { kind: 'alliance', factions: [a, b], text: alliance });
+    if (d.followedFaction === a || d.followedFaction === b) this.pushInfoToast(alliance, 'good');
     return true;
   }
 
@@ -2503,7 +2672,11 @@ export class GameEngine implements SimHost {
     this.addFloatingTextIn(d, pA.x, pA.y - 12, `👑 ${recipe.name}!`, '#fde047');
     this.addFloatingTextIn(d, pB.x, pB.y - 12, `👑 ${recipe.name}!`, '#fde047');
     this.unlockAchievement('biome_fusion');
-    pushChronicleEntry(d, `👑 文明合流：【${recipe.name}】融合双群系优点（${recipe.traitBadge}）！`, 'good');
+    const fusion = `两族合流，建立${recipe.name}`;
+    pushChronicleEntry(d, `👑 文明合流：【${recipe.name}】融合双群系优点（${recipe.traitBadge}）！`, 'good', {
+      kind: 'fusion', factions: [a, b], text: fusion,
+    });
+    if (d.followedFaction === a || d.followedFaction === b) this.pushInfoToast(fusion, 'good');
     this.syncActiveDishToState();
     return true;
   }
@@ -2627,6 +2800,11 @@ export class GameEngine implements SimHost {
     const simDt = realDt * this.state.speedMultiplier;
     const activeD = this.activeDish();
     tickDishSimulation(this, activeD, this.terrain, simDt, realDt, true);
+    if (this.state.tutorialStep === 0 && this.state.phase === 'running') {
+      updateVillagePrayer(activeD, this.terrain, realDt);
+      const site = activeD.legacySite;
+      if (site && !this.terrain.isWalkable(site.x, site.y, false)) this.placeLegacySite();
+    }
 
     // Lightweight background tick for sibling worlds
     for (const d of this.state.dishes) {
@@ -2769,6 +2947,7 @@ export class GameEngine implements SimHost {
   }
 
   finishRun(ending: EndingType): void {
+    if (this.state.ending) return;
     const d = this.activeDish();
     const earnedPts = calculateRunLabPoints(d, ending);
     this.state.labPoints += earnedPts;
@@ -2778,6 +2957,7 @@ export class GameEngine implements SimHost {
     this.state.ending = ending;
     this.state.speed2xLocked = false;
     this.state.tiltedDropperId = null;
+    this.meta.legacy = createRunLegacy(d, ending);
     if (!this.state.endingsSeen.includes(ending)) this.state.endingsSeen.push(ending);
     this.unlockAchievement('first_ending');
     if (this.state.endingsSeen.length >= 6) this.unlockAchievement('six_epics');

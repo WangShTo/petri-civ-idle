@@ -12,6 +12,7 @@ import type {
   FactionId,
   LawId,
   MapId,
+  RunMilestone,
   SeasonType,
   TechStage,
   ToastTone,
@@ -81,7 +82,7 @@ export function getHighestTech(d: DishSlotState, active: FactionId[]): TechStage
   return best;
 }
 
-export function pushChronicleEntry(d: DishSlotState, text: string, tone: ToastTone = 'info'): void {
+export function pushChronicleEntry(d: DishSlotState, text: string, tone: ToastTone = 'info', milestone?: RunMilestone): void {
   d.chronicle = text;
   const last = d.chronicleLog[0];
   if (last && last.text === text && last.year === d.year) return;
@@ -92,6 +93,26 @@ export function pushChronicleEntry(d: DishSlotState, text: string, tone: ToastTo
     tone,
   });
   if (d.chronicleLog.length > 16) d.chronicleLog.pop();
+  if (milestone) {
+    // Keep one recent example of each kind per involved faction group.
+    const previous = d.milestones.findIndex((entry) => entry.kind === milestone.kind &&
+      entry.factions.length === milestone.factions.length && entry.factions.every((id) => milestone.factions.includes(id)));
+    if (previous >= 0) d.milestones.splice(previous, 1);
+    d.milestones.push(milestone);
+    if (d.milestones.length > 24) d.milestones.shift();
+  }
+}
+
+export function getRunMilestones(d: DishSlotState): RunMilestone[] {
+  const followed = d.followedFaction;
+  const recent = [...d.milestones].reverse();
+  const relevant = followed ? recent.filter((entry) => entry.factions.includes(followed)) : [];
+  const selected = new Map<RunMilestone['kind'], RunMilestone>();
+  for (const entry of [...relevant, ...recent]) {
+    if (!selected.has(entry.kind)) selected.set(entry.kind, entry);
+    if (selected.size === 3) break;
+  }
+  return d.milestones.filter((entry) => selected.get(entry.kind) === entry);
 }
 
 export function createEraGoals(era: EraIndex): EraGoal[] {

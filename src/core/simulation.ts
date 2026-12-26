@@ -28,6 +28,7 @@ import type {
   DishSlotState,
   EndingType,
   FactionId,
+  FireSpot,
   LawId,
   MutationType,
   ParticleKind,
@@ -113,19 +114,21 @@ export interface SimHost {
   };
 }
 
-export function spawnFireSpot(host: SimHost, d: DishSlotState, ter: DishTerrain, x: number, y: number): void {
-  if (d.fires.length >= 18) return;
-  if (!ter.isWalkable(x, y, false, false)) return;
-  if (d.fires.some((f) => Math.hypot(f.x - x, f.y - y) < 13)) return;
-  d.fires.push({
+export function spawnFireSpot(host: SimHost, d: DishSlotState, ter: DishTerrain, x: number, y: number): FireSpot | null {
+  if (d.fires.length >= 18) return null;
+  if (!ter.isWalkable(x, y, false, false)) return null;
+  if (d.fires.some((f) => Math.hypot(f.x - x, f.y - y) < 13)) return null;
+  const fire: FireSpot = {
     id: host.nextId('fire'),
     x,
     y,
     intensity: 0.9 + Math.random() * 0.5,
     life: 16 + Math.random() * 9,
     spreadCooldown: 4.5 + Math.random() * 3.5,
-  });
+  };
+  d.fires.push(fire);
   host.applyTerrainModIn(d, ter, { kind: 'scorch', x, y, radius: 8 });
+  return fire;
 }
 
 export function launchCrossFactionBoat(host: SimHost, d: DishSlotState, ter: DishTerrain, isTrade: boolean): void {
@@ -484,12 +487,15 @@ function updateWildfires(host: SimHost, d: DishSlotState, ter: DishTerrain, simD
   const fireSpreadMult = host.hasLaw('crisis_firebreak_guild') ? 0.5 : 1;
   for (let i = d.fires.length - 1; i >= 0; i--) {
     const f = d.fires[i];
-    f.life -= simDt * (d.temperature < 15 ? 1.8 : 1);
-    f.spreadCooldown -= simDt * fireSpreadMult;
 
     if (Math.random() < simDt * 5) {
       host.spawnBurstIn(d, f.x, f.y - 2, Math.random() < 0.5 ? '#f97316' : '#fde047', 1, 'spark');
     }
+
+    // The first rescue waits for the player and leaves nearby buildings and citizens safe.
+    if (f.tutorial) continue;
+    f.life -= simDt * (d.temperature < 15 ? 1.8 : 1);
+    f.spreadCooldown -= simDt * fireSpreadMult;
 
     // Check surgical eraser clean zone firebreak!
     const inClean = d.cleanZones.some((z) => Math.hypot(z.x - f.x, z.y - f.y) <= z.radius + 3);
@@ -682,7 +688,7 @@ function updateCitizens(host: SimHost, d: DishSlotState, ter: DishTerrain, simDt
     }
 
     // 4. Fire burn hazard
-    const nearFire = d.fires.find((f) => Math.hypot(f.x - c.x, f.y - c.y) < 13);
+    const nearFire = d.fires.find((f) => !f.tutorial && Math.hypot(f.x - c.x, f.y - c.y) < 13);
     if (nearFire) {
       c.hp -= simDt * (bioStats.heatImmune ? 3.5 : 9);
       c.state = 'flee';

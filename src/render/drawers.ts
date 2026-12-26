@@ -10,7 +10,7 @@ import {
   TECH_STAGE_NAMES,
 } from '../core/config';
 import { ENDING_LIST, ENDINGS } from '../core/dialogue';
-import { getRelation } from '../core/ecosystem';
+import { getFactionName, getRelation, getRunMilestones } from '../core/ecosystem';
 import type { GameEngine } from '../core/engine';
 import type {
   AchievementBranch,
@@ -52,6 +52,7 @@ export interface DrawerHitZones {
   // Inspector card
   inspectCloseBtn: Rect;
   inspectZoomBtn: Rect;
+  inspectFollowBtn: Rect;
   // Modals
   eventChoices: Array<{ id: string; rect: Rect }>;
   lawCards: Array<{ id: LawId; rect: Rect }>;
@@ -86,6 +87,7 @@ export function createEmptyDrawerZones(): DrawerHitZones {
     menuRestartBtn: { ...EMPTY_RECT },
     inspectCloseBtn: { ...EMPTY_RECT },
     inspectZoomBtn: { ...EMPTY_RECT },
+  inspectFollowBtn: { ...EMPTY_RECT },
     eventChoices: [],
     lawCards: [],
     lawRerollBtn: { ...EMPTY_RECT },
@@ -586,7 +588,7 @@ function drawRealmDrawer(
       ctx.fillStyle = m.accentColor;
       ctx.fillText(m.topologyTag, r.x + 8, r.y + 32);
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText(`${m.factions.length}族 · ${m.baseTemp}°C`, r.x + 8, r.y + 46);
+      ctx.fillText(m.playHint, r.x + 8, r.y + 46, r.width - 16);
     }
   }
 }
@@ -867,7 +869,7 @@ function drawMenuDrawer(
   const btns = [
     { r: zones.menuMuteBtn, label: st.muted ? '🔇 音效关' : '🔊 音效开', col: '#38bdf8' },
     { r: zones.menuTutorialBtn, label: '📖 新手引导', col: '#fde047' },
-    { r: zones.menuRestartBtn, label: '🔄 随机重开', col: '#fb7185' },
+    { r: zones.menuRestartBtn, label: '🔄 重开火山谷', col: '#fb7185' },
   ];
   for (const b of btns) {
     drawGlassCard(ctx, b.r, 'rgba(18,27,44,0.95)', b.col);
@@ -909,6 +911,7 @@ export function drawInspectorCard(
 ): void {
   const st = engine.state;
   const target = st.inspectTarget;
+  zones.inspectFollowBtn = { ...EMPTY_RECT };
   if (!target || st.activeDrawer !== 'none' || st.activeEvent || st.pendingLawChoices.length > 0) {
     zones.inspectCloseBtn = { ...EMPTY_RECT };
     zones.inspectZoomBtn = { ...EMPTY_RECT };
@@ -955,20 +958,22 @@ export function drawInspectorCard(
   }
 
   const card: Rect = { x: 10, y: bottomBarY - 68, width: w - 20, height: 60 };
+  const showFollow = target.kind === 'faction' && d.factionAlive[fac];
+  const textWidth = card.width - (showFollow ? 157 : 96);
   const bio = getFactionBiomeStats(d, fac);
   drawGlassPanel(ctx, card, bio.fusion ? '#fde047' : BIOMES[bio.biome].color, 'rgba(10,16,30,0.92)');
 
   ctx.font = 'bold 11.5px system-ui, sans-serif';
   ctx.fillStyle = '#f8fafc';
-  ctx.fillText(title, card.x + 12, card.y + 19, card.width - 96);
+  ctx.fillText(title, card.x + 12, card.y + 19, textWidth);
 
   ctx.font = '9.5px system-ui, sans-serif';
   ctx.fillStyle = '#94a3b8';
-  ctx.fillText(sub, card.x + 12, card.y + 36, card.width - 96);
+  ctx.fillText(sub, card.x + 12, card.y + 36, textWidth);
 
   ctx.font = '9.5px system-ui, sans-serif';
   ctx.fillStyle = '#bae6fd';
-  ctx.fillText(thought, card.x + 12, card.y + 51, card.width - 96);
+  ctx.fillText(thought, card.x + 12, card.y + 51, textWidth);
 
   const zoomR: Rect = { x: card.x + card.width - 76, y: card.y + 18, width: 42, height: 24 };
   const closeR: Rect = { x: card.x + card.width - 30, y: card.y + 18, width: 22, height: 24 };
@@ -980,6 +985,15 @@ export function drawInspectorCard(
   ctx.fillStyle = '#e0f2fe';
   ctx.textAlign = 'center';
   ctx.fillText('🔍特写', zoomR.x + 21, zoomR.y + 15.5);
+
+  if (showFollow) {
+    const followR: Rect = { x: zoomR.x - 60, y: zoomR.y, width: 56, height: 24 };
+    const following = d.followedFaction === fac;
+    zones.inspectFollowBtn = followR;
+    drawGlassCard(ctx, followR, following ? 'rgba(120,53,15,0.8)' : 'rgba(30,41,59,0.9)', following ? '#fde68a' : '#64748b');
+    ctx.fillStyle = following ? '#fde68a' : '#cbd5e1';
+    ctx.fillText(following ? '★ 已关注' : '☆ 关注', followR.x + 28, followR.y + 15.5);
+  }
 
   drawGlassCard(ctx, closeR, 'rgba(30,41,59,0.9)', 'rgba(148,163,184,0.45)');
   ctx.fillStyle = '#cbd5e1';
@@ -1149,7 +1163,11 @@ export function drawEndingSummaryModal(
   ctx.fillRect(0, 0, w, h);
 
   const cw = Math.min(w - 28, 354);
-  const ch = 286;
+  const legacy = engine.nextRunLegacy;
+  const dish = engine.activeDish();
+  const milestones = getRunMilestones(dish);
+  const recapHeight = milestones.length ? 27 + milestones.length * 18 : 0;
+  const ch = (legacy ? 310 : 286) + recapHeight;
   const box: Rect = { x: Math.floor((w - cw) / 2), y: Math.floor((h - ch) / 2), width: cw, height: ch };
   drawGlassPanel(ctx, box, ending.color, 'rgba(10,16,30,0.97)');
 
@@ -1181,14 +1199,29 @@ export function drawEndingSummaryModal(
     statR.y + 38,
   );
 
-  // 3 sleek buttons
-  const btnY = box.y + 196;
+  if (milestones.length) {
+    const title = dish.followedFaction ? `本局回顾 · 关注${getFactionName(dish.mapId, dish.followedFaction)}` : '本局回顾';
+    ctx.font = 'bold 10.5px system-ui, sans-serif';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(title, box.x + 18, box.y + 200, cw - 36);
+    for (const [i, entry] of milestones.entries()) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(`◆ ${entry.text}`, box.x + 18, box.y + 219 + i * 18, cw - 36);
+    }
+  }
+  if (legacy) {
+    ctx.font = 'bold 10.5px system-ui, sans-serif';
+    ctx.fillStyle = '#c4b5fd';
+    ctx.fillText(`下局遗产 · ${legacy.name}`, box.x + 18, box.y + 203 + recapHeight, cw - 36);
+  }
+
+  const btnY = box.y + (legacy ? 220 : 196) + recapHeight;
   zones.endingRestartBtn = { x: box.x + 18, y: btnY, width: cw - 36, height: 36 };
   drawGlassCard(ctx, zones.endingRestartBtn, 'rgba(14,116,144,0.65)', '#38bdf8');
   ctx.font = 'bold 12px system-ui, sans-serif';
   ctx.fillStyle = '#f0f9ff';
   ctx.textAlign = 'center';
-  ctx.fillText('🌍 开启下一纪元（随机群系世界）', box.x + cw / 2, btnY + 22);
+  ctx.fillText('🌍 开启下一纪元', box.x + cw / 2, btnY + 22);
 
   const halfW = Math.floor((cw - 44) / 2);
   zones.endingSwitchMapBtn = { x: box.x + 18, y: btnY + 44, width: halfW, height: 32 };

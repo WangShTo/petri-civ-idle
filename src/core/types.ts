@@ -260,7 +260,8 @@ export type DishEventId =
   | 'biome_tundra_ice_bridge'
   | 'biome_plain_locust_plague'
   | 'biome_drag_culture_clash'
-  | 'diplo_alliance_fusion';
+  | 'diplo_alliance_fusion'
+  | 'legacy_ruins';
 
 export type GamePhase = 'menu' | 'running' | 'filter' | 'ending';
 
@@ -413,6 +414,7 @@ export interface FireSpot {
   intensity: number;
   life: number;
   spreadCooldown: number;
+  tutorial?: boolean;
 }
 
 export interface ActiveWar {
@@ -429,6 +431,12 @@ export interface ChronicleEntry {
   season: SeasonType;
   text: string;
   tone: ToastTone;
+}
+
+export interface RunMilestone {
+  kind: 'prayer' | 'alliance' | 'fusion' | 'legacy';
+  factions: FactionId[];
+  text: string;
 }
 
 export interface EraGoal {
@@ -459,6 +467,17 @@ export interface LegendRecord {
   mapName: string;
   year: number;
   deed: string;
+}
+
+export type VillagePrayer = { x: number; y: number; faction: FactionId } & (
+  | { kind: 'fire'; fireId: string }
+  | { kind: 'grain' }
+);
+
+export interface RunLegacy {
+  name: string;
+  mapId: MapId;
+  ending: EndingType;
 }
 
 export interface Boat {
@@ -621,6 +640,7 @@ export interface MapConfig {
   topologyTag: string;
   tagline: string;
   traitDesc: string;
+  playHint: string;
   factions: FactionInfo[];
   baseTemp: number;
   baseRadiation: number;
@@ -741,6 +761,7 @@ export interface MetaProgress {
   labPoints: number;
   metaUpgrades: Record<MetaUpgradeId, number>;
   hallOfFame: LegendRecord[];
+  legacy: RunLegacy | null;
 }
 
 export interface GameStats {
@@ -811,6 +832,11 @@ export interface DishSlotState {
   decreeBeam: DecreeBeamFx | null;
   activeWar: ActiveWar | null;
   fires: FireSpot[];
+  prayer: VillagePrayer | null;
+  prayerCooldown: number;
+  legacySite: { x: number; y: number } | null;
+  followedFaction: FactionId | null;
+  milestones: RunMilestone[];
   floodTimer: number;
   famineActive: boolean;
   plagueActive: boolean;
@@ -972,7 +998,7 @@ export interface GameState {
   pendingLawChoices: LawId[];
 
   // Interactive 5-step onboarding & v7.0 Lightracer-inspired minimalist UI state
-  tutorialStep: number; // 0 = off, 1..5 = hands-on interactive guided steps
+  tutorialStep: number; // 0 = off, 1..4 = hands-on interactive guided steps
   activeDrawer: ActiveDrawer;
   realmDrawerTab: 'biomes' | 'worlds';
   chronicleDrawerTab: 'log' | 'ach' | 'endings';

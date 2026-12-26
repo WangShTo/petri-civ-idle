@@ -17,9 +17,10 @@ import type {
 } from './types';
 
 export const TECH_STAGE_NAMES = ['石器农耕', '铁器城邦', '蒸汽黑金', '机械星海'] as const;
+export const DEFAULT_MAP_ID: MapId = 'volcanic_rift';
 
 /**
- * 6 张地形地貌迥异的微缩世界（每局开局随机抽取，也可在地图面板手动切换）。
+ * 6 张地形地貌迥异的微缩世界。默认进入火山谷，疆域面板可选图或随机。
  */
 export const MAPS: MapConfig[] = [
   {
@@ -27,6 +28,7 @@ export const MAPS: MapConfig[] = [
     name: '三族争霸大陆',
     shortName: '三族陆',
     topologyTag: '1大洲 · 3群族',
+    playHint: '试试圣约稳住陆路边境',
     tagline: '一块辽阔大陆毗邻三个部落，农田与边疆天天博弈。',
     traitDesc: '无海峡阻隔，三族陆路直接合纵连横、争田开战与角逐一统。',
     factions: [
@@ -45,6 +47,7 @@ export const MAPS: MapConfig[] = [
     name: '四海诸侯群岛',
     shortName: '四岛礁',
     topologyTag: '4独立岛 · 4群族',
+    playHint: '结盟通商，观察跨海商船',
     tagline: '十字海道隔开四方海岛，商船贸易与渡海远征四向交错。',
     traitDesc: '海运最密集，跨海通商与两栖登陆盛行；警惕海啸吞没低矮海岸！',
     factions: [
@@ -64,6 +67,7 @@ export const MAPS: MapConfig[] = [
     name: '环礁黄金圣岛',
     shortName: '环礁坛',
     topologyTag: '外环 + 中央圣岛',
+    playHint: '围绕中央沃土拉拢盟友',
     tagline: '外环两族隔着泻湖，垂涎中央肥沃丰饶的黄金圣岛。',
     traitDesc: '中央圣岛产粮与声望极高；易演变为围绕圣岛的联盟大战与霸权争夺。',
     factions: [
@@ -82,6 +86,7 @@ export const MAPS: MapConfig[] = [
     name: '黑曜熔岩裂谷',
     shortName: '火山谷',
     topologyTag: '2岩岸 · 熔岩河',
+    playHint: '降甘霖救火，向炉旁施烈焰',
     tagline: '玄武岩双岸夹着奔涌熔岩，天然铸铁场但常有山火与地震。',
     traitDesc: '初始 38°C、永不结冰；铁器与蒸汽演进 +28%，但酷热易发旱灾山火。',
     factions: [
@@ -99,6 +104,7 @@ export const MAPS: MapConfig[] = [
     name: '碎冰冻融群原',
     shortName: '碎冰原',
     topologyTag: '5浮冰 · 冻融地形',
+    playHint: '控温解冻，护住寒地农田',
     tagline: '五座雪原随气温封冻或裂海，严冬缺粮易引发雪地掠夺战。',
     traitDesc: '初始 -6°C、冰封可陆行；需靠[烈焰升温]破冰护苗，否则极易饥荒。',
     factions: [
@@ -117,6 +123,7 @@ export const MAPS: MapConfig[] = [
     name: '三岛幽林秘境',
     shortName: '幽林网',
     topologyTag: '3秘岛 · 天然地脉桥',
+    playHint: '沿地脉桥观察异族交流',
     tagline: '三座古老秘境以活体藤菌桥相连，地脉辐射与奇物丰沛。',
     traitDesc: '天然通道相连，异种与奇遇更频发，同时瘟疫也更易跨岛扩散。',
     factions: [

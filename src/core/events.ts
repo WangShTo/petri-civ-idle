@@ -491,6 +491,16 @@ export const DISH_EVENTS: Record<DishEventId, DishEventConfig> = {
       { id: 'loose_pact', label: '松散联邦·互通科技', effectSummary: '两族科技+35 · 民怨-20 · ★+36' },
     ],
   },
+  legacy_ruins: {
+    id: 'legacy_ruins',
+    title: '前代遗址',
+    chainLabel: '跨局遗产',
+    desc: '{F1}在旧址发现前代人的谷窖与工艺图纸。你要让他们优先复原哪一项？',
+    choices: [
+      { id: 'restore_granary', label: '复建农田与谷仓', effectSummary: '粮食 +32 · 旧址新建农田' },
+      { id: 'study_blueprints', label: '研读前代工艺图纸', effectSummary: '科技经验 +35' },
+    ],
+  },
 };
 
 function bindNames(
@@ -1239,6 +1249,18 @@ export function resolveDishEventOutcome(
         out.unrestDelta = -20;
         out.advanceTech = { faction: 'all', xp: 35 };
         out.logLine = `${f1Name}与${f2Name}结成松散科技联邦，和平共荣。`;
+      }
+      break;
+
+    case 'legacy_ruins':
+      out.entropyDelta = 0;
+      if (choiceId === 'restore_granary') {
+        out.addFood = { faction: primary, amount: 32 };
+        out.buildStructure = { faction: primary, type: 'farm' };
+        out.logLine = `${f1Name}修复前代谷仓，在遗址旁重新开垦农田。`;
+      } else {
+        out.advanceTech = { faction: primary, xp: 35 };
+        out.logLine = `${f1Name}拼起前代工艺图纸，将失传的技艺带回工坊。`;
       }
       break;
   }

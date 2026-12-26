@@ -5,8 +5,8 @@ import {
   MAP_BY_ID,
   SEASON_BY_ID,
 } from '../core/config';
-import { getRelation } from '../core/ecosystem';
-import type { GameEngine } from '../core/engine';
+import { getFactionName, getRelation } from '../core/ecosystem';
+import { TUTORIAL_RESCUE_RADIUS, type GameEngine } from '../core/engine';
 import { WORLD_RADIUS, WORLD_SIZE } from '../core/terrain';
 import type {
   ActiveDrawer,
@@ -42,6 +42,10 @@ export interface HudHitZones {
   menuBtn: Rect;
   statusPillBtn: Rect;
   eventBadgeBtn: Rect;
+  prayerBtn: Rect;
+  legacyBtn: Rect;
+  pactOpportunityBtn: Rect;
+  factionBadges: Array<{ faction: FactionId; rect: Rect }>;
   zoomInBtn: Rect;
   zoomResetBtn: Rect;
   zoomOutBtn: Rect;
@@ -85,6 +89,10 @@ export class GameRenderer {
     menuBtn: { ...EMPTY_RECT },
     statusPillBtn: { ...EMPTY_RECT },
     eventBadgeBtn: { ...EMPTY_RECT },
+    prayerBtn: { ...EMPTY_RECT },
+    legacyBtn: { ...EMPTY_RECT },
+    pactOpportunityBtn: { ...EMPTY_RECT },
+    factionBadges: [],
     zoomInBtn: { ...EMPTY_RECT },
     zoomResetBtn: { ...EMPTY_RECT },
     zoomOutBtn: { ...EMPTY_RECT },
@@ -121,7 +129,7 @@ export class GameRenderer {
       if (hitRect(dz.endingRestartBtn, x, y)) {
         this.engine.resetGame(true);
       } else if (hitRect(dz.endingSwitchMapBtn, x, y)) {
-        this.engine.state.phase = 'running';
+        this.engine.resetGame(true);
         this.engine.setRealmDrawerTab('worlds');
         this.engine.setActiveDrawer('realm');
       } else if (hitRect(dz.endingMetaBtn, x, y)) {
@@ -316,6 +324,10 @@ export class GameRenderer {
 
     // 6. Inspector Card quick actions
     if (st.inspectTarget) {
+      if (st.inspectTarget.kind === 'faction' && hitRect(dz.inspectFollowBtn, x, y)) {
+        this.engine.toggleFollowFaction(st.inspectTarget.faction);
+        return true;
+      }
       if (hitRect(dz.inspectCloseBtn, x, y)) {
         this.engine.setInspectTarget(null);
         return true;
@@ -347,6 +359,12 @@ export class GameRenderer {
       return true;
     }
     if (hitRect(this.zones.statusPillBtn, x, y)) {
+      const dish = this.engine.activeDish();
+      const prayer = dish.prayer;
+      if (prayer && prayer.faction === dish.followedFaction && st.tutorialStep === 0) {
+        this.engine.focusCameraOn(prayer.x, prayer.y, 1.65);
+        return true;
+      }
       this.engine.setRealmDrawerTab('biomes');
       this.engine.setActiveDrawer('realm');
       return true;
@@ -356,7 +374,9 @@ export class GameRenderer {
       return true;
     }
     if (hitRect(this.zones.zoomInBtn, x, y)) {
-      this.engine.zoomCameraBy(1.3);
+      const site = this.engine.openingRescueSite;
+      if (site && st.tutorialStep === 3) this.engine.focusCameraOn(site.x, site.y);
+      else this.engine.zoomCameraBy(1.3);
       if (st.tutorialStep === 3) this.engine.advanceTutorial();
       return true;
     }
@@ -375,6 +395,16 @@ export class GameRenderer {
     if (st.selectedDropper && hitRect(this.zones.activeToolClearBtn, x, y)) {
       this.engine.selectDropper(null);
       return true;
+    }
+    if (hitRect(this.zones.prayerBtn, x, y)) return this.engine.equipPrayerMiracle();
+    if (hitRect(this.zones.legacyBtn, x, y)) return this.engine.openLegacySite();
+    if (hitRect(this.zones.pactOpportunityBtn, x, y)) return this.engine.equipPactOpportunity();
+    if (!st.selectedDropper) {
+      const badge = this.zones.factionBadges.find((candidate) => hitRect(candidate.rect, x, y));
+      if (badge) {
+        this.engine.setInspectTarget({ kind: 'faction', faction: badge.faction });
+        return true;
+      }
     }
 
     return false;
@@ -417,10 +447,13 @@ export class GameRenderer {
     // 2. Giant Zoomable & Pannable 320x320 Circular World
     const shakeX = st.shakeTimer > 0 ? (Math.random() - 0.5) * st.shakeMag * (st.shakeTimer / 0.3) : 0;
     const shakeY = st.shakeTimer > 0 ? (Math.random() - 0.5) * st.shakeMag * (st.shakeTimer / 0.3) : 0;
+    this.zones.factionBadges = [];
     ctx.save();
     ctx.translate(shakeX, shakeY);
     this.drawPetriDish(ctx, dishCX, dishCY, dishR);
+    this.drawOpeningRescueMarker(ctx);
     ctx.restore();
+    this.drawWorldOpportunities(ctx);
 
     // 3. Slim Single Top Bar + Subtle Floating Status/Event/Zoom Controls
     this.drawSlimTopBar(ctx, width, topBarY, topBarH, capsule);
@@ -430,7 +463,7 @@ export class GameRenderer {
     if (rebel) this.drawRebellionEntities(ctx, width, bottomBarY);
     this.drawEraserTrail(ctx);
     this.drawScreenSpacePopups(ctx);
-    this.drawMcToasts(ctx, width, stageTop + 28);
+    this.drawMcToasts(ctx, width, stageTop + (st.tutorialStep > 0 ? 122 : 28), st.tutorialStep > 0 ? 1 : 2);
 
     // 5. On-demand Lightweight Inspector Card OR Active Tool Pill
     if (st.inspectTarget && st.activeDrawer === 'none') {
@@ -439,6 +472,7 @@ export class GameRenderer {
     } else {
       this.zones.drawer.inspectCloseBtn = { ...EMPTY_RECT };
       this.zones.drawer.inspectZoomBtn = { ...EMPTY_RECT };
+      this.zones.drawer.inspectFollowBtn = { ...EMPTY_RECT };
       this.drawActiveToolPill(ctx, width, bottomBarY);
     }
 
@@ -458,7 +492,7 @@ export class GameRenderer {
     }
 
     if (st.tutorialStep > 0 && st.phase !== 'ending') {
-      this.drawTutorialOverlay(ctx, width, height, stageTop, bottomBarY);
+      this.drawTutorialOverlay(ctx, width, stageTop);
     }
 
     if (st.phase === 'ending') {
@@ -569,9 +603,16 @@ export class GameRenderer {
     const st = this.engine.state;
     const mapCfg = MAP_BY_ID[st.mapId];
     const sea = SEASON_BY_ID[st.season];
+    const dish = this.engine.activeDish();
+    const followed = dish.followedFaction;
+    const prayer = dish.prayer;
+    const watchedPrayer = followed && prayer?.faction === followed ? prayer : null;
 
     // 1. Top-left single slim floating telemetry pill (Map · Season/Temp · Ultra-short Status)
-    const statusText = `${mapCfg.shortName} · ${sea.icon}${Math.round(st.temperature)}° ${WEATHER_ICONS[st.weather]} · ${st.liveStatusLine}`;
+    const statusDetail = followed
+      ? `★ ${getFactionName(st.mapId, followed)} · ${watchedPrayer ? (watchedPrayer.kind === 'fire' ? '求雨 ›' : '求粮 ›') : st.liveStatusLine}`
+      : st.liveStatusLine;
+    const statusText = `${mapCfg.shortName} · ${sea.icon}${Math.round(st.temperature)}° ${WEATHER_ICONS[st.weather]} · ${statusDetail}`;
     ctx.font = '9.5px system-ui, sans-serif';
     const maxPillW = st.pendingEventBanner ? w - 122 : w - 24;
     const pillW = Math.min(maxPillW, Math.max(136, Math.ceil(ctx.measureText(statusText).width) + 20));
@@ -594,6 +635,7 @@ export class GameRenderer {
       this.zones.eventBadgeBtn = evR;
       const pulse = Math.floor(this.animTime * 4) % 2 === 0;
       const urgent = st.pendingEventBanner.urgent;
+      const watched = followed && (st.pendingEventBanner.primaryFaction === followed || st.pendingEventBanner.secondaryFaction === followed);
       drawGlassCard(
         ctx,
         evR,
@@ -603,7 +645,7 @@ export class GameRenderer {
       ctx.font = 'bold 10px system-ui, sans-serif';
       ctx.fillStyle = '#fef08a';
       ctx.textAlign = 'center';
-      ctx.fillText(`⚡ 抉择 ${Math.ceil(st.pendingEventBanner.timeLeft)}s`, evR.x + 47, evR.y + 15.5);
+      ctx.fillText(`${watched ? '★' : '⚡'} 抉择 ${Math.ceil(st.pendingEventBanner.timeLeft)}s`, evR.x + 47, evR.y + 15.5);
       ctx.textAlign = 'left';
     } else {
       this.zones.eventBadgeBtn = { ...EMPTY_RECT };
@@ -1170,19 +1212,22 @@ export class GameRenderer {
       const bCfg = BIOMES[bio.biome];
       const fName = mapCfg.factions.find((f) => f.id === fac)?.name ?? fac;
       const pop = st.citizens.filter((c) => c.faction === fac).length;
-      const label = bio.fusion
+      const factionLabel = bio.fusion
         ? `${bio.fusion.icon}${bio.fusion.name} ${pop}`
         : `${bCfg.icon}${fName} ${pop}`;
+      const following = d.followedFaction === fac;
+      const label = following ? `★ ${factionLabel}` : factionLabel;
 
       ctx.font = 'bold 9px system-ui, sans-serif';
       const lw = Math.ceil(ctx.measureText(label).width) + 10;
       const pill: Rect = { x: Math.round(pt.sx - lw / 2), y: Math.round(pt.sy - 8), width: lw, height: 15 };
+      this.zones.factionBadges.push({ faction: fac, rect: { ...pill, y: pill.y - 4, height: pill.height + 8 } });
       const selected = st.inspectTarget?.kind === 'faction' && st.inspectTarget.faction === fac;
       drawGlassCard(
         ctx,
         pill,
         'rgba(8, 13, 24, 0.78)',
-        selected ? '#38bdf8' : bio.fusion ? '#fde047' : factionColor(fac),
+        following ? '#fde68a' : selected ? '#38bdf8' : bio.fusion ? '#fde047' : factionColor(fac),
       );
       ctx.fillStyle = bio.fusion ? '#fef08a' : '#f8fafc';
       ctx.textAlign = 'center';
@@ -1341,10 +1386,10 @@ export class GameRenderer {
     }
   }
 
-  private drawMcToasts(ctx: CanvasRenderingContext2D, w: number, startY: number): void {
+  private drawMcToasts(ctx: CanvasRenderingContext2D, w: number, startY: number, limit: number): void {
     const toasts = this.engine.state.toasts;
     let ty = startY;
-    for (let i = 0; i < Math.min(2, toasts.length); i++) {
+    for (let i = 0; i < Math.min(limit, toasts.length); i++) {
       const t = toasts[i];
       const tw = Math.min(w - 36, 260);
       const r: Rect = { x: Math.floor((w - tw) / 2), y: ty, width: tw, height: t.subtitle ? 38 : 26 };
@@ -1366,18 +1411,123 @@ export class GameRenderer {
     }
   }
 
-  private drawTutorialOverlay(
+  private drawWorldOpportunities(ctx: CanvasRenderingContext2D): void {
+    this.zones.prayerBtn = EMPTY_RECT;
+    this.zones.legacyBtn = EMPTY_RECT;
+    this.zones.pactOpportunityBtn = EMPTY_RECT;
+    const st = this.engine.state;
+    if (st.tutorialStep > 0 || this.isOverlayBlockingDish()) return;
+
+    const site = this.engine.visibleLegacySite;
+    if (site) {
+      const point = this.engine.worldToScreen(site.x, site.y);
+      if (this.isMarkerVisible(point.sx, point.sy)) {
+        drawSprite(ctx, 'legacy_ruins', BUILDING_SPRITES.totem, point.sx, point.sy, 1.75, true);
+        this.zones.legacyBtn = this.drawWorldOpportunityLabel(ctx, point.sx, point.sy + 17, '探索前代遗址', '#c4b5fd');
+      }
+    }
+
+    const prayer = this.engine.activeDish().prayer;
+    if (!prayer) {
+      const faction = this.engine.quietPactFaction;
+      if (!faction || (st.selectedDropper && st.selectedDropper !== 'olive_pact')) return;
+      const center = this.engine.terrain.factionCenters[faction];
+      const point = this.engine.worldToScreen(center.x, center.y);
+      if (!this.isMarkerVisible(point.sx, point.sy)) return;
+      const aiming = st.selectedDropper === 'olive_pact';
+      if (aiming) this.drawOpportunityRing(ctx, point.sx, point.sy, '#86efac');
+      const rect = this.drawWorldOpportunityLabel(ctx, point.sx, point.sy + 22, aiming ? '点圈内缔盟' : '试试用圣约缔盟', '#86efac');
+      if (!aiming) this.zones.pactOpportunityBtn = rect;
+      return;
+    }
+    const point = this.engine.worldToScreen(prayer.x, prayer.y);
+    if (!this.isMarkerVisible(point.sx, point.sy)) return;
+    const aiming = st.selectedDropper === 'rain_grain';
+    const color = aiming ? '#7dd3fc' : '#fde68a';
+    this.drawOpportunityRing(ctx, point.sx, point.sy, color);
+    const action = prayer.kind === 'fire' ? '求雨' : '求粮';
+    const name = getFactionName(st.mapId, prayer.faction);
+    const rect = this.drawWorldOpportunityLabel(ctx, point.sx, point.sy - 46, aiming ? '点圈内降雨' : `${name} · ${action}`, color);
+    if (!aiming) this.zones.prayerBtn = rect;
+  }
+
+  private drawOpportunityRing(ctx: CanvasRenderingContext2D, sx: number, sy: number, color: string): void {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sx, sy, 15 + Math.sin(this.animTime * 5) * 1.5, 0, Math.PI * 2);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#0f172a';
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private isMarkerVisible(sx: number, sy: number): boolean {
+    const { cx, cy, radius } = this.engine.dish;
+    return Math.hypot(sx - cx, sy - cy) <= radius - 6;
+  }
+
+  private drawWorldOpportunityLabel(
     ctx: CanvasRenderingContext2D,
-    w: number,
-    _h: number,
-    stageTop: number,
-    bottomBarY: number,
-  ): void {
+    sx: number,
+    y: number,
+    label: string,
+    color: string,
+  ): Rect {
+    ctx.save();
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    const width = Math.ceil(ctx.measureText(label).width) + 20;
+    const x = Math.max(8, Math.min(this.engine.dish.viewWidth - width - 8, sx - width / 2));
+    const rect: Rect = { x, y, width, height: 26 };
+    drawGlassCard(ctx, rect, '#111827', color);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = color;
+    ctx.fillText(label, x + width / 2, y + 17);
+    ctx.restore();
+    return rect;
+  }
+
+  private drawOpeningRescueMarker(ctx: CanvasRenderingContext2D): void {
+    const site = this.engine.openingRescueSite;
+    const st = this.engine.state;
+    if (!site || st.tutorialStep > 3 || st.activeDrawer !== 'none') return;
+    const { sx, sy } = this.engine.worldToScreen(site.x, site.y);
+    const { cx, cy, radius } = this.engine.dish;
+    if (Math.hypot(sx - cx, sy - cy) > radius - 8) return;
+
+    const awaitingRain = st.tutorialStep === 1;
+    const aiming = awaitingRain && st.selectedDropper === 'rain_grain';
+    const color = aiming ? '#7dd3fc' : awaitingRain ? '#fdba74' : '#86efac';
+    const ring = aiming
+      ? TUTORIAL_RESCUE_RADIUS * radius * st.camZoom / WORLD_RADIUS
+      : 16 + Math.sin(this.animTime * 5) * 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sx, sy, ring, 0, Math.PI * 2);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const label: Rect = { x: sx - 32, y: sy + ring + 4, width: 64, height: 20 };
+    drawGlassCard(ctx, label, '#0f172a', color);
+    ctx.fillStyle = color;
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(awaitingRain ? (aiming ? '点此降雨' : '右岸山火') : '农田重生', sx, label.y + 14);
+    ctx.restore();
+  }
+
+  private drawTutorialOverlay(ctx: CanvasRenderingContext2D, w: number, stageTop: number): void {
     const st = this.engine.state;
     const step = st.tutorialStep;
     const pulse = Math.sin(this.animTime * 6) * 0.5 + 0.5;
 
-    const stepsMeta: Record<number, { title: string; body: string; cta: string }> = {
+    const stepsMeta: Record<number, { title: string; body: string; cta: string | null }> = {
       1: {
         title: '1/4 · 播撒生灵',
         body: '点左下【💧神迹】选【生灵】，再点陆地播撒新族人。',
@@ -1398,12 +1548,31 @@ export class GameRenderer {
         body: '高山/密林/平原/荒漠/极地各有战袍与性格；异系结盟后可融汇双方优点！',
         cta: '领 ★30 启程 ▸',
       },
-      5: {
-        title: '4/4 · 五大自然群系 & 结盟合流',
-        body: '点击【🗺疆域】可聚焦各群系部落，【⚡抉择】决定文明命运！',
-        cta: '领 ★30 启程 ▸',
-      },
     };
+    if (this.engine.openingRescueSite) {
+      stepsMeta[1] = {
+        title: '1/4 · 右岸起火了',
+        body: st.selectedDropper === 'rain_grain'
+          ? '点蓝圈内的农田，让甘霖浇灭山火。'
+          : '熔炉右岸的农田着火了。打开【神迹】，选【甘霖】救火。',
+        cta: null,
+      };
+      stepsMeta[2] = {
+        title: '2/4 · 救回了农田',
+        body: '火灭了，农田恢复了。选【神迹】里的【生灵】，给村子添两位新村民。',
+        cta: '下一步 ▸',
+      };
+      stepsMeta[3] = {
+        title: '3/4 · 看看村民',
+        body: '点右侧【+】放大村落。你也可以点小人看看他在忙什么。',
+        cta: '下一步 ▸',
+      };
+      stepsMeta[4] = {
+        title: '4/4 · 两岸的未来',
+        body: '一场雨救下了右岸。接下来，试试用【圣约】让两个部落结盟。',
+        cta: '领 ★30 启程 ▸',
+      };
+    }
     const meta = stepsMeta[step] ?? stepsMeta[4];
 
     // Non-blocking compact card near top of stage (keeps bottom tabs & center dish fully accessible!)
@@ -1423,7 +1592,7 @@ export class GameRenderer {
     const skipR: Rect = { x: box.x + 12, y: box.y + ch - 28, width: 64, height: 22 };
     const nextR: Rect = { x: box.x + box.width - 106, y: box.y + ch - 28, width: 94, height: 22 };
     this.zones.tutSkipBtn = skipR;
-    this.zones.tutNextBtn = nextR;
+    this.zones.tutNextBtn = meta.cta ? nextR : { ...EMPTY_RECT };
 
     drawGlassCard(ctx, skipR, 'rgba(30,41,59,0.85)', 'rgba(100,116,139,0.5)');
     ctx.font = 'bold 9.5px system-ui, sans-serif';
@@ -1431,19 +1600,26 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.fillText('跳过引导', skipR.x + 32, skipR.y + 14.5);
 
-    drawGlassCard(ctx, nextR, 'rgba(14,116,144,0.65)', '#38bdf8');
-    ctx.fillStyle = '#f0f9ff';
-    ctx.fillText(meta.cta, nextR.x + 47, nextR.y + 14.5);
+    if (meta.cta) {
+      drawGlassCard(ctx, nextR, 'rgba(14,116,144,0.65)', '#38bdf8');
+      ctx.fillStyle = '#f0f9ff';
+      ctx.fillText(meta.cta, nextR.x + 47, nextR.y + 14.5);
+    }
     ctx.textAlign = 'left';
 
     // Pulse highlight ring on the relevant UI button!
-    if ((step === 1 || step === 2) && st.activeDrawer === 'none' && !st.selectedDropper) {
-      const mirTab = this.zones.bottomTabs[0]?.rect;
-      if (mirTab) {
+    const tutorialDropper = this.engine.tutorialDropper;
+    if (tutorialDropper) {
+      const highlight = st.activeDrawer === 'miracles'
+        ? this.zones.drawer.miracleCards.find((card) => card.id === tutorialDropper)?.rect
+        : st.activeDrawer === 'none' && st.selectedDropper !== tutorialDropper
+          ? this.zones.bottomTabs[0]?.rect
+          : null;
+      if (highlight) {
         ctx.save();
         ctx.strokeStyle = `rgba(253,224,71,${0.55 + pulse * 0.45})`;
         ctx.lineWidth = 2.4;
-        ctx.strokeRect(mirTab.x - 2, mirTab.y - 2, mirTab.width + 4, mirTab.height + 4);
+        ctx.strokeRect(highlight.x - 2, highlight.y - 2, highlight.width + 4, highlight.height + 4);
         ctx.restore();
       }
     } else if (step === 3) {
@@ -1454,6 +1630,5 @@ export class GameRenderer {
       ctx.strokeRect(zBtn.x - 2, zBtn.y - 2, zBtn.width + 4, zBtn.height + 4);
       ctx.restore();
     }
-    void bottomBarY;
   }
 }
