@@ -23,10 +23,6 @@ interface PointerTrack {
   pointerType?: string;
 }
 
-const MOBILE_BREAKPOINT = 560;
-const STAGE_MAX_WIDTH = 412;
-const STAGE_MAX_HEIGHT = 860;
-const STAGE_RATIO = 9 / 19.5;
 const CAPSULE_WIDTH = 88;
 const CAPSULE_HEIGHT = 32;
 const CAPSULE_RIGHT_MARGIN = 12;
@@ -251,13 +247,21 @@ export class WebPlatformAdapter implements PlatformAdapter {
     }
   }
 
-  saveStorage<T>(key: string, value: T): void {
-    if (typeof window === 'undefined') return;
+  saveStorage<T>(key: string, value: T): boolean {
+    if (typeof window === 'undefined') return false;
     try {
       window.localStorage.setItem(key, JSON.stringify(value));
+      return true;
     } catch {
-      // 隐私模式或配额已满时静默失败，不影响游戏主循环。
+      return false;
     }
+  }
+
+  onSuspend(handler: () => void): void {
+    window.addEventListener('pagehide', handler);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') handler();
+    });
   }
 
   vibrateLight(): void {
@@ -296,37 +300,9 @@ export class WebPlatformAdapter implements PlatformAdapter {
   }
 
   private layout(): void {
-    const winW = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 360);
-    const winH = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 640);
-    const narrow = winW < MOBILE_BREAKPOINT;
-
-    let stageW: number;
-    let stageH: number;
-    let left: number;
-    let top: number;
-
-    if (narrow) {
-      stageW = winW;
-      stageH = winH;
-      left = 0;
-      top = 0;
-      this.safeArea = this.readCssSafeArea();
-    } else {
-      const pad = 16;
-      const maxW = Math.min(STAGE_MAX_WIDTH, Math.max(240, winW - pad * 2));
-      const maxH = Math.min(STAGE_MAX_HEIGHT, Math.max(420, winH - pad * 2));
-      let w = maxW;
-      let h = w / STAGE_RATIO;
-      if (h > maxH) {
-        h = maxH;
-        w = h * STAGE_RATIO;
-      }
-      stageW = Math.round(w);
-      stageH = Math.round(h);
-      left = Math.round((winW - stageW) / 2);
-      top = Math.round((winH - stageH) / 2);
-      this.safeArea = { top: 0, right: 0, bottom: 0, left: 0 };
-    }
+    const stageW = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 360);
+    const stageH = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 640);
+    this.safeArea = this.readCssSafeArea();
 
     this.logicalWidth = stageW;
     this.logicalHeight = stageH;
@@ -334,13 +310,11 @@ export class WebPlatformAdapter implements PlatformAdapter {
 
     this.canvas.style.position = 'fixed';
     this.canvas.style.display = 'block';
-    this.canvas.style.left = `${left}px`;
-    this.canvas.style.top = `${top}px`;
+    this.canvas.style.left = '0px';
+    this.canvas.style.top = '0px';
     this.canvas.style.width = `${stageW}px`;
     this.canvas.style.height = `${stageH}px`;
     this.canvas.style.touchAction = 'none';
-    this.canvas.style.borderRadius = narrow ? '0px' : '26px';
-    this.canvas.style.boxShadow = narrow ? 'none' : '0 24px 80px rgba(0, 0, 0, 0.55)';
 
     const backingW = Math.max(1, Math.round(stageW * this.dpr));
     const backingH = Math.max(1, Math.round(stageH * this.dpr));

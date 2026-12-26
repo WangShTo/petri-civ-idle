@@ -35,9 +35,11 @@ function bootstrap(): void {
   adapter.onPointerUp((p) => {
     if (pointerOwnedByUi) {
       pointerOwnedByUi = false;
+      engine.saveRun();
       return;
     }
     engine.onDishPointerUp(p.x, p.y, p.pointerType);
+    if (engine.pointer.movedDist <= 12) engine.saveRun();
   });
 
   adapter.onWheel?.((deltaY, x, y) => {

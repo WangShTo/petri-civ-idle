@@ -62,6 +62,7 @@ export interface DouyinTt {
   getSystemInfoSync(): DouyinSystemInfo;
   getMenuButtonBoundingClientRect(): DouyinMenuButtonRect;
   onTouchStart(handler: (event: DouyinTouchEvent) => void): void;
+  onHide?(handler: () => void): void;
   onTouchMove(handler: (event: DouyinTouchEvent) => void): void;
   onTouchEnd(handler: (event: DouyinTouchEvent) => void): void;
   onTouchCancel?(handler: (event: DouyinTouchEvent) => void): void;
@@ -235,12 +236,17 @@ export class DouyinPlatformAdapter implements PlatformAdapter {
     }
   }
 
-  saveStorage<T>(key: string, value: T): void {
+  saveStorage<T>(key: string, value: T): boolean {
     try {
       this.tt.setStorageSync(key, JSON.stringify(value));
+      return true;
     } catch {
-      // 存储空间不足或受限时静默失败。
+      return false;
     }
+  }
+
+  onSuspend(handler: () => void): void {
+    this.tt.onHide?.(handler);
   }
 
   vibrateLight(): void {

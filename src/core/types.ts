@@ -480,6 +480,17 @@ export interface RunLegacy {
   ending: EndingType;
 }
 
+export interface ChartedRoute {
+  region: number;
+  startX: number;
+  startY: number;
+}
+
+export interface SeaExpedition extends ChartedRoute {
+  faction: FactionId;
+  progress: number;
+}
+
 export interface Boat {
   id: string;
   from: FactionId;
@@ -837,6 +848,8 @@ export interface DishSlotState {
   legacySite: { x: number; y: number } | null;
   followedFaction: FactionId | null;
   milestones: RunMilestone[];
+  chartedRoutes: ChartedRoute[];
+  expedition: SeaExpedition | null;
   floodTimer: number;
   famineActive: boolean;
   plagueActive: boolean;

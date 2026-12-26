@@ -34,6 +34,8 @@ import {
 import { DISH_EVENTS, resolveDishEventOutcome, resolveEventView } from './events';
 import { createRunLegacy, findLegacySite, readRunLegacy } from './legacy';
 import { answerVillagePrayer, updateVillagePrayer } from './prayers';
+import { readRunCheckpoint, RUN_STORAGE_KEY, type RunCheckpoint } from './checkpoint';
+import { expeditionPosition, isOuterOcean, OCEAN_MAX, OCEAN_MAX_ZOOM, OCEAN_MIN, OCEAN_MIN_ZOOM, SEA_REGIONS, selectSeaRegion } from './ocean';
 import { launchCrossFactionBoat, spawnFireSpot, tickDishSimulation, type SimHost } from './simulation';
 import { DishTerrain, WORLD_HALF, WORLD_RADIUS, WORLD_SIZE } from './terrain';
 import type {
@@ -83,6 +85,8 @@ export interface DishTransform {
   radius: number;
   viewWidth: number;
   viewHeight: number;
+  stageTop: number;
+  stageBottom: number;
 }
 
 export interface GodPointerState {
@@ -112,6 +116,8 @@ export class GameEngine implements SimHost {
     radius: 165,
     viewWidth: 390,
     viewHeight: 844,
+    stageTop: 48,
+    stageBottom: 788,
   };
   readonly pointer: GodPointerState = {
     down: false,
@@ -132,19 +138,94 @@ export class GameEngine implements SimHost {
   private meta: MetaProgress;
   private usedHeatThisRun = false;
   private usedChillThisRun = false;
-  private glassTapWindow = 0;
   private openingRescue: { farm: Building; fire: FireSpot } | null = null;
+  private saveRevision = 0;
+  private saveTimer = 0;
+  private staleSaveNotified = false;
+  private saveFailureNotified = false;
+  expeditionTargeting = false;
 
   constructor(adapter: PlatformAdapter, sfx: SfxManager) {
     this.adapter = adapter;
     this.sfx = sfx;
     this.meta = this.loadMeta();
-    this.terrain = new DishTerrain(DEFAULT_MAP_ID);
-    this.state = this.createInitialState(DEFAULT_MAP_ID);
-    this.seedDish(this.activeDish(), this.terrain);
-    this.startOpeningRescue();
-    this.placeLegacySite();
+    const checkpoint = readRunCheckpoint(adapter.loadStorage<RunCheckpoint | null>(RUN_STORAGE_KEY, null));
+    this.state = checkpoint?.state ?? this.createInitialState(DEFAULT_MAP_ID);
+    const dish = this.activeDish();
+    this.terrain = new DishTerrain(dish.mapId);
+    if (checkpoint) {
+      this.restoreRun(checkpoint);
+    } else {
+      this.seedDish(dish, this.terrain);
+      this.startOpeningRescue();
+      this.placeLegacySite();
+    }
     this.syncActiveDishToState();
+    this.adapter.onSuspend?.(() => this.saveRun());
+  }
+
+  private restoreRun(checkpoint: RunCheckpoint): void {
+    this.saveRevision = checkpoint.revision;
+    this.usedHeatThisRun = checkpoint.usedHeat;
+    this.usedChillThisRun = checkpoint.usedChill;
+    const dish = this.activeDish();
+    this.terrain.generate(dish.mapId, dish.terrainMods, dish.factionBiomes);
+    for (const slot of this.state.dishes) {
+      for (const citizen of slot.citizens) {
+        if (slot === dish && citizen.heldByGod && !this.terrain.isWalkable(citizen.x, citizen.y, dish.bridgeBuilt, this.isSeaFrozenIn(dish))) {
+          const land = this.terrain.pickPointInFaction(citizen.faction);
+          citizen.x = citizen.targetX = land.x;
+          citizen.y = citizen.targetY = land.y;
+        }
+        citizen.heldByGod = false;
+      }
+    }
+    this.state.activeDrawer = 'none';
+    this.state.guideModalOpen = false;
+    this.state.achModalOpen = false;
+    this.state.upgradeModalOpen = false;
+    this.state.mapModalOpen = false;
+    this.state.confirmResetMeta = false;
+    this.state.eraserTrail = [];
+    this.state.toasts = [];
+    this.sfx.setMuted(this.state.muted);
+    const rescue = checkpoint.openingRescue;
+    if (rescue && this.state.tutorialStep > 0) {
+      const farm = dish.buildings.find((building) => building.id === rescue.farmId);
+      const fire = dish.fires.find((spot) => spot.id === rescue.fire.id) ?? rescue.fire;
+      if (farm) this.openingRescue = { farm, fire };
+    }
+  }
+
+  saveRun(): void {
+    this.saveTimer = 0;
+    if (this.isSaveStale()) return;
+    const rescue = this.openingRescue;
+    const payload: RunCheckpoint = {
+      schema: 1,
+      revision: this.saveRevision + 1,
+      state: this.state,
+      openingRescue: rescue ? { farmId: rescue.farm.id, fire: rescue.fire } : null,
+      usedHeat: this.usedHeatThisRun,
+      usedChill: this.usedChillThisRun,
+    };
+    if (this.adapter.saveStorage(RUN_STORAGE_KEY, payload)) {
+      this.saveRevision = payload.revision;
+      this.saveFailureNotified = false;
+    } else if (!this.saveFailureNotified) {
+      this.pushInfoToast('本机存储不可用，当前进度暂未保存。', 'warn');
+      this.saveFailureNotified = true;
+    }
+  }
+
+  private isSaveStale(): boolean {
+    const stored = readRunCheckpoint(this.adapter.loadStorage<RunCheckpoint | null>(RUN_STORAGE_KEY, null));
+    if (stored && stored.revision > this.saveRevision) {
+      if (!this.staleSaveNotified) this.pushInfoToast('另一窗口已更新存档，刷新可续玩最新进度。', 'warn');
+      this.staleSaveNotified = true;
+      return true;
+    }
+    return false;
   }
 
   private pickRandomMapId(exclude?: MapId): MapId {
@@ -223,6 +304,7 @@ export class GameEngine implements SimHost {
   }
 
   saveMeta(): void {
+    if (this.isSaveStale()) return;
     const d = this.activeDish();
     this.meta = {
       version: 6,
@@ -244,6 +326,7 @@ export class GameEngine implements SimHost {
   }
 
   resetMetaProgress(): void {
+    if (this.isSaveStale()) return;
     this.meta = {
       version: 6,
       unlockedAchievements: [],
@@ -360,6 +443,8 @@ export class GameEngine implements SimHost {
       legacySite: null,
       followedFaction: null,
       milestones: [],
+      chartedRoutes: [],
+      expedition: null,
       floodTimer: 0,
       famineActive: false,
       plagueActive: false,
@@ -753,25 +838,17 @@ export class GameEngine implements SimHost {
   }
 
   private clampCamera(): void {
-    const z = Math.max(1.0, Math.min(2.6, this.state.camZoom));
-    this.state.camZoom = z;
-    const maxOffset = Math.max(0, WORLD_RADIUS * (1 - 1 / z) + (z > 1.05 ? 10 : 0));
-    const dx = this.state.camX - WORLD_HALF;
-    const dy = this.state.camY - WORLD_HALF;
-    const dist = Math.hypot(dx, dy);
-    if (dist > maxOffset && dist > 0.001) {
-      this.state.camX = WORLD_HALF + (dx / dist) * maxOffset;
-      this.state.camY = WORLD_HALF + (dy / dist) * maxOffset;
-    }
-    if (z <= 1.02) {
-      this.state.camX = WORLD_HALF;
-      this.state.camY = WORLD_HALF;
-    }
+    this.state.camZoom = Math.max(OCEAN_MIN_ZOOM, Math.min(OCEAN_MAX_ZOOM, this.state.camZoom));
+    const scale = this.dish.radius * this.state.camZoom / WORLD_RADIUS;
+    const halfWidth = Math.min((OCEAN_MAX - OCEAN_MIN) / 2, this.dish.viewWidth / (2 * scale));
+    const halfHeight = Math.min((OCEAN_MAX - OCEAN_MIN) / 2, (this.dish.stageBottom - this.dish.stageTop) / (2 * scale));
+    this.state.camX = Math.max(OCEAN_MIN + halfWidth, Math.min(OCEAN_MAX - halfWidth, this.state.camX));
+    this.state.camY = Math.max(OCEAN_MIN + halfHeight, Math.min(OCEAN_MAX - halfHeight, this.state.camY));
   }
 
   zoomCameraBy(factor: number, focusSx?: number, focusSy?: number): void {
     const prevZoom = this.state.camZoom;
-    const nextZoom = Math.max(1.0, Math.min(2.6, prevZoom * factor));
+    const nextZoom = Math.max(OCEAN_MIN_ZOOM, Math.min(OCEAN_MAX_ZOOM, prevZoom * factor));
     if (Math.abs(nextZoom - prevZoom) < 0.001) return;
     if (focusSx !== undefined && focusSy !== undefined) {
       const before = this.screenToWorld(focusSx, focusSy);
@@ -786,7 +863,6 @@ export class GameEngine implements SimHost {
   }
 
   panCameraBy(dxScreen: number, dyScreen: number): void {
-    if (this.state.camZoom <= 1.02) return;
     const scale = WORLD_RADIUS / Math.max(1, this.dish.radius * this.state.camZoom);
     this.state.camX -= dxScreen * scale;
     this.state.camY -= dyScreen * scale;
@@ -794,7 +870,7 @@ export class GameEngine implements SimHost {
   }
 
   focusCameraOn(wx: number, wy: number, targetZoom = 1.85): void {
-    this.state.camZoom = Math.max(1.0, Math.min(2.6, targetZoom));
+    this.state.camZoom = Math.max(OCEAN_MIN_ZOOM, Math.min(OCEAN_MAX_ZOOM, targetZoom));
     this.state.camX = wx;
     this.state.camY = wy;
     this.clampCamera();
@@ -805,6 +881,7 @@ export class GameEngine implements SimHost {
     this.state.camZoom = 1.0;
     this.state.camX = WORLD_HALF;
     this.state.camY = WORLD_HALF;
+    this.expeditionTargeting = false;
   }
 
   // ---- Interactive 4-Step Onboarding Tutorial ----
@@ -955,6 +1032,7 @@ export class GameEngine implements SimHost {
     this.sfx.playTap();
     this.usedHeatThisRun = false;
     this.usedChillThisRun = false;
+    this.expeditionTargeting = false;
     const targetMap = mapOverride ?? DEFAULT_MAP_ID;
     if (incrementRuns) this.state.totalRuns += 1;
     const keepTut = this.state.tutorialStep;
@@ -1164,6 +1242,7 @@ export class GameEngine implements SimHost {
       this.sfx.playTap();
       return;
     }
+    if (id) this.expeditionTargeting = false;
     this.sfx.playTap();
     const next = this.state.selectedDropper === id ? null : id;
     this.state.selectedDropper = next;
@@ -1625,12 +1704,93 @@ export class GameEngine implements SimHost {
   }
 
   // ---- Coordinate Conversion & Pointer Handling ----
-  updateDishTransform(cx: number, cy: number, radius: number, viewWidth: number, viewHeight: number): void {
+  updateDishTransform(
+    cx: number, cy: number, radius: number, viewWidth: number, viewHeight: number, stageTop: number, stageBottom: number,
+  ): void {
+    const resized = this.dish.viewWidth !== viewWidth || this.dish.viewHeight !== viewHeight ||
+      this.dish.stageTop !== stageTop || this.dish.stageBottom !== stageBottom;
     this.dish.cx = cx;
     this.dish.cy = cy;
     this.dish.radius = radius;
     this.dish.viewWidth = viewWidth;
     this.dish.viewHeight = viewHeight;
+    this.dish.stageTop = stageTop;
+    this.dish.stageBottom = stageBottom;
+    if (resized) this.clampCamera();
+  }
+
+  private isOnWorldStage(sx: number, sy: number): boolean {
+    return sx >= 0 && sx <= this.dish.viewWidth && sy >= this.dish.stageTop && sy <= this.dish.stageBottom;
+  }
+
+  handleExpeditionControl(): void {
+    const dish = this.activeDish();
+    if (dish.expedition) {
+      const point = expeditionPosition(dish.expedition, dish.expedition.progress);
+      this.focusCameraOn(point.x, point.y, 1.0);
+      this.sfx.playTap();
+      return;
+    }
+    if (dish.chartedRoutes.length >= SEA_REGIONS.length) return;
+    this.expeditionTargeting = !this.expeditionTargeting;
+    if (this.expeditionTargeting) {
+      this.state.selectedDropper = null;
+      this.state.interactionMode = 'hand';
+      this.state.inspectTarget = null;
+    }
+    this.sfx.playTap();
+  }
+
+  private launchExpedition(wx: number, wy: number): void {
+    if (!isOuterOcean(wx, wy)) {
+      this.addFloatingTextIn(this.activeDish(), wx, wy, '点外围云层确定远征方向', '#bae6fd');
+      return;
+    }
+    const dish = this.activeDish();
+    const region = selectSeaRegion(wx, wy);
+    if (dish.chartedRoutes.some((route) => route.region === region)) {
+      this.addFloatingTextIn(dish, wx, wy, '这里已有航线，换个方向试试', '#bae6fd');
+      return;
+    }
+    const faction = dish.followedFaction && dish.factionAlive[dish.followedFaction]
+      ? dish.followedFaction
+      : this.terrain.activeFactions.find((id) => dish.factionAlive[id]);
+    if (region < 0 || !faction) return;
+    const target = SEA_REGIONS[region];
+    let coast = this.terrain.factionDocks[faction];
+    let bestDistance = Infinity;
+    for (const point of this.terrain.shorePoints) {
+      const owner = dish.factionTerritory[this.terrain.factionAt(point.x, point.y)];
+      if (owner !== faction) continue;
+      const distance = Math.hypot(target.x - point.x, target.y - point.y);
+      if (distance < bestDistance) {
+        coast = point;
+        bestDistance = distance;
+      }
+    }
+    dish.expedition = { faction, region, startX: coast.x, startY: coast.y, progress: 0 };
+    this.expeditionTargeting = false;
+    this.sfx.playTap();
+    pushChronicleEntry(dish, `⛵ ${getFactionName(dish.mapId, faction)}的远征船驶向未知海域。`);
+    this.saveRun();
+  }
+
+  private advanceExpedition(dish: DishSlotState, dt: number): void {
+    const expedition = dish.expedition;
+    if (!expedition) return;
+    const region = SEA_REGIONS[expedition.region];
+    const distance = Math.hypot(region.x - expedition.startX, region.y - expedition.startY);
+    expedition.progress = Math.min(1, expedition.progress + dt * 25 / Math.max(1, distance));
+    if (expedition.progress < 1) return;
+    dish.chartedRoutes.push({ region: expedition.region, startX: expedition.startX, startY: expedition.startY });
+    dish.expedition = null;
+    this.addFaithIn(dish, 18, region.x, region.y, true);
+    const faction = expedition.faction;
+    if (dish.factionAlive[faction]) dish.factionFood[faction] = Math.min(180, dish.factionFood[faction] + 24);
+    pushChronicleEntry(dish, `⛵ 远征发现【${region.name}】，航线绘入海图，带回补给。`, 'good');
+    this.pushInfoToast(`发现${region.name} · 神恩 +18`, 'good');
+    this.sfx.playCombo();
+    this.saveRun();
   }
 
   screenToWorld(sx: number, sy: number): { wx: number; wy: number } {
@@ -1650,7 +1810,7 @@ export class GameEngine implements SimHost {
   }
 
   onDishPointerDown(sx: number, sy: number, _pointerType?: string): void {
-    if (this.state.phase !== 'running') return;
+    if (this.state.phase !== 'running' || !this.isOnWorldStage(sx, sy)) return;
     const d = this.activeDish();
     const { wx, wy } = this.screenToWorld(sx, sy);
     this.pointer.down = true;
@@ -1665,6 +1825,8 @@ export class GameEngine implements SimHost {
     this.pointer.lastEraserX = sx;
     this.pointer.lastEraserY = sy;
 
+    if (this.expeditionTargeting) return;
+
     // 1. Check UFO tap during Awakening Rebellion
     if (d.rebellion.active) {
       const hitUfo = this.findUfoAtScreen(d, sx, sy, 28);
@@ -1673,25 +1835,6 @@ export class GameEngine implements SimHost {
         this.damageUfo(d, hitUfo, heavy ? 42 : 18, heavy);
         return;
       }
-    }
-
-    const distFromCenter = Math.hypot(sx - this.dish.cx, sy - this.dish.cy);
-    if (distFromCenter > this.dish.radius + 14) {
-      this.state.inspectTarget = null;
-      return;
-    }
-
-    // 2. Tap rim to knock the glass sky (only at 1.0x view)
-    if (this.state.camZoom <= 1.05 && Math.abs(distFromCenter - this.dish.radius) < 12 && !this.state.selectedDropper) {
-      this.glassTapWindow += 1;
-      this.state.stats.glassTaps += 1;
-      this.triggerShake(0.12, 2.5, '#e2e8f0');
-      this.addFloatingTextIn(d, wx, wy - 8, '咚!', '#cbd5e1');
-      if (this.glassTapWindow >= 5) {
-        this.glassTapWindow = 0;
-        d.glassCracks = Math.min(5, d.glassCracks + 1);
-      }
-      return;
     }
 
     // 3. Collect orbs / open relics on tap
@@ -1776,8 +1919,8 @@ export class GameEngine implements SimHost {
       return;
     }
 
-    // Smooth camera pan when zoomed in and dragging (>7px)
-    if (this.pointer.movedDist > 7 && this.state.camZoom > 1.02) {
+    // Drag anywhere on the stage to pan, even at overview zoom.
+    if (this.pointer.movedDist > 7) {
       this.pointer.isPanning = true;
       this.panCameraBy(dx, dy);
     }
@@ -1793,6 +1936,11 @@ export class GameEngine implements SimHost {
 
     const d = this.activeDish();
     const { wx, wy } = this.screenToWorld(sx, sy);
+
+    if (this.expeditionTargeting) {
+      if (!wasPanning && moved <= 12 && this.isOnWorldStage(sx, sy)) this.launchExpedition(wx, wy);
+      return;
+    }
 
     // Case A: Held citizen -> tap opens Inspector; drag (>12px) drops & triggers biome/species linkage!
     if (this.pointer.heldCitizenId) {
@@ -1825,14 +1973,14 @@ export class GameEngine implements SimHost {
 
     // Case B: Cast selected non-eraser dropper on tap (not pan)
     if (this.state.selectedDropper && this.state.selectedDropper !== 'eraser') {
-      if (!wasPanning && moved <= 12 && Math.hypot(sx - this.dish.cx, sy - this.dish.cy) <= this.dish.radius + 8) {
+      if (!wasPanning && moved <= 12 && this.isOnWorldStage(sx, sy) && this.terrain.isInsideDish(wx, wy)) {
         this.applyDropper(this.state.selectedDropper, wx, wy);
       }
       return;
     }
 
     // Case C: Empty-hand tap on territory/tribe -> open lightweight Inspector Card!
-    if (!wasPanning && moved <= 10 && Math.hypot(sx - this.dish.cx, sy - this.dish.cy) <= this.dish.radius) {
+    if (!wasPanning && moved <= 10 && this.isOnWorldStage(sx, sy)) {
       if (this.terrain.heightAt(wx, wy) >= 0.415) {
         const rawFac = this.terrain.factionAt(wx, wy);
         const owner = d.factionTerritory[rawFac] ?? rawFac;
@@ -2765,6 +2913,8 @@ export class GameEngine implements SimHost {
 
   // ---- Main Frame Loop ----
   update(dt: number): void {
+    this.saveTimer += dt;
+    if (this.saveTimer >= 3) this.saveRun();
     if (this.state.phase !== 'running') return;
     const realDt = dt;
     this.state.stats.totalPlaySec += realDt;
@@ -2800,6 +2950,7 @@ export class GameEngine implements SimHost {
     const simDt = realDt * this.state.speedMultiplier;
     const activeD = this.activeDish();
     tickDishSimulation(this, activeD, this.terrain, simDt, realDt, true);
+    if (this.state.phase === 'running') this.advanceExpedition(activeD, simDt);
     if (this.state.tutorialStep === 0 && this.state.phase === 'running') {
       updateVillagePrayer(activeD, this.terrain, realDt);
       const site = activeD.legacySite;

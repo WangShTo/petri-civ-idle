@@ -504,10 +504,15 @@ export class DishTerrain {
         }
 
         const [nr, ng, nb] = this.paletteForTile(this.mapId, x, y, h, biome, speck, dither, idx);
+        // The starter terrain blends into the ocean instead of showing its bake boundary.
+        const lava = this.mapId === 'volcanic_rift'
+          ? Math.max(0, 1 - Math.abs(dx - Math.sin(dy * 2.8) * 0.12) / 0.32) * Math.max(0, 1 - (dy / 0.86) ** 4)
+          : 0;
+        const coverage = Math.round(255 * Math.min(1, Math.max(lava, (h - 0.035) / 0.32)));
         dN[p] = nr;
         dN[p + 1] = ng;
         dN[p + 2] = nb;
-        dN[p + 3] = 255;
+        dN[p + 3] = coverage;
 
         // Smog palette
         let sr = nr;
@@ -525,7 +530,7 @@ export class DishTerrain {
         dS[p] = sr;
         dS[p + 1] = sg;
         dS[p + 2] = sb;
-        dS[p + 3] = 255;
+        dS[p + 3] = coverage;
 
         // Rebellion alert palette
         let rr = 14;
@@ -548,7 +553,7 @@ export class DishTerrain {
         dR[p] = rr;
         dR[p + 1] = rg;
         dR[p + 2] = rb;
-        dR[p + 3] = 255;
+        dR[p + 3] = coverage;
 
         // Frozen palette (strait ice bridge tint!)
         let ir = 148;
@@ -566,7 +571,7 @@ export class DishTerrain {
         dI[p] = ir;
         dI[p + 1] = ig;
         dI[p + 2] = ib;
-        dI[p + 3] = 255;
+        dI[p + 3] = coverage;
       }
     }
 

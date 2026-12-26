@@ -72,7 +72,8 @@ export interface PlatformAdapter {
   onPinch?(handler: PinchHandler): () => void;
   onResize(handler: ResizeHandler): () => void;
   loadStorage<T>(key: string, fallback: T): T;
-  saveStorage<T>(key: string, value: T): void;
+  saveStorage<T>(key: string, value: T): boolean;
+  onSuspend?(handler: () => void): void;
   vibrateLight(): void;
   getPlatformName(): string;
 }

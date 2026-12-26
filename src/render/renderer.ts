@@ -8,6 +8,7 @@ import {
 import { getFactionName, getRelation } from '../core/ecosystem';
 import { TUTORIAL_RESCUE_RADIUS, type GameEngine } from '../core/engine';
 import { WORLD_RADIUS, WORLD_SIZE } from '../core/terrain';
+import { SEA_REGIONS } from '../core/ocean';
 import type {
   ActiveDrawer,
   FactionId,
@@ -36,6 +37,7 @@ import {
   drawSprite,
   spriteForAchievementIcon,
 } from './sprites';
+import { OceanView } from './oceanView';
 
 export interface HudHitZones {
   speedBtn: Rect;
@@ -49,6 +51,7 @@ export interface HudHitZones {
   zoomInBtn: Rect;
   zoomResetBtn: Rect;
   zoomOutBtn: Rect;
+  expeditionBtn: Rect;
   modeToggleBtn: Rect;
   activeToolClearBtn: Rect;
   bottomTabs: Array<{ drawer: ActiveDrawer; rect: Rect }>;
@@ -83,6 +86,7 @@ export class GameRenderer {
   private readonly adapter: PlatformAdapter;
   private ctx: CanvasRenderingContext2D | null = null;
   private animTime = 0;
+  private readonly ocean = new OceanView();
 
   zones: HudHitZones = {
     speedBtn: { ...EMPTY_RECT },
@@ -96,6 +100,7 @@ export class GameRenderer {
     zoomInBtn: { ...EMPTY_RECT },
     zoomResetBtn: { ...EMPTY_RECT },
     zoomOutBtn: { ...EMPTY_RECT },
+    expeditionBtn: { ...EMPTY_RECT },
     modeToggleBtn: { ...EMPTY_RECT },
     activeToolClearBtn: { ...EMPTY_RECT },
     bottomTabs: [],
@@ -384,6 +389,10 @@ export class GameRenderer {
       this.engine.zoomCameraBy(1 / 1.3);
       return true;
     }
+    if (hitRect(this.zones.expeditionBtn, x, y)) {
+      this.engine.handleExpeditionControl();
+      return true;
+    }
     if (hitRect(this.zones.zoomResetBtn, x, y)) {
       this.engine.resetCamera();
       return true;
@@ -431,12 +440,12 @@ export class GameRenderer {
     const bottomBarY = height - bottomBarH;
 
     const stageTop = topBarY + topBarH + 6;
-    const stageBottom = bottomBarY - 8;
+    const stageBottom = bottomBarY;
     const availH = Math.max(220, stageBottom - stageTop);
-    const dishR = Math.floor(Math.min(width * 0.486, availH * 0.494));
+    const dishR = Math.max(1, Math.floor(Math.min(width * 0.486, availH * 0.29)));
     const dishCX = Math.floor(width / 2);
     const dishCY = Math.floor(stageTop + availH / 2);
-    this.engine.updateDishTransform(dishCX, dishCY, dishR, width, height);
+    this.engine.updateDishTransform(dishCX, dishCY, dishR, width, height, stageTop - 6, stageBottom);
 
     const st = this.engine.state;
     const rebel = st.rebellion.active;
@@ -444,16 +453,24 @@ export class GameRenderer {
     // 1. Deep space subtle grid background
     this.drawSpaceBackdrop(ctx, width, height, rebel);
 
-    // 2. Giant Zoomable & Pannable 320x320 Circular World
+    // 2. A full-width ocean viewport with a movable camera.
     const shakeX = st.shakeTimer > 0 ? (Math.random() - 0.5) * st.shakeMag * (st.shakeTimer / 0.3) : 0;
     const shakeY = st.shakeTimer > 0 ? (Math.random() - 0.5) * st.shakeMag * (st.shakeTimer / 0.3) : 0;
     this.zones.factionBadges = [];
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, stageTop - 6, width, stageBottom - stageTop + 6);
+    ctx.clip();
+    this.ocean.drawSea(ctx, this.engine, this.animTime);
+    ctx.save();
     ctx.translate(shakeX, shakeY);
     this.drawPetriDish(ctx, dishCX, dishCY, dishR);
-    this.drawOpeningRescueMarker(ctx);
     ctx.restore();
+    this.ocean.drawFog(ctx, this.engine, this.animTime);
+    this.ocean.drawExploration(ctx, this.engine);
+    this.drawOpeningRescueMarker(ctx);
     this.drawWorldOpportunities(ctx);
+    ctx.restore();
 
     // 3. Slim Single Top Bar + Subtle Floating Status/Event/Zoom Controls
     this.drawSlimTopBar(ctx, width, topBarY, topBarH, capsule);
@@ -690,6 +707,36 @@ export class GameRenderer {
     ctx.font = '13px system-ui, sans-serif';
     ctx.fillText(st.selectedDropper ? '💧' : '✋', modeR.x + 16, modeR.y + 20);
     ctx.textAlign = 'left';
+    this.drawExpeditionControl(ctx, w, bottomBarY, inR.y);
+  }
+
+  private drawExpeditionControl(ctx: CanvasRenderingContext2D, width: number, bottom: number, controlTop: number): void {
+    this.zones.expeditionBtn = EMPTY_RECT;
+    const st = this.engine.state;
+    if (st.tutorialStep > 0 || this.isOverlayBlockingDish()) return;
+    const dish = this.engine.activeDish();
+    const targeting = this.engine.expeditionTargeting;
+    const complete = dish.chartedRoutes.length === SEA_REGIONS.length;
+    const r: Rect = { x: width - 76, y: controlTop - 43, width: 68, height: 36 };
+    if (!complete) this.zones.expeditionBtn = r;
+    drawGlassCard(ctx, r, 'rgba(8,26,43,0.94)', targeting ? '#fde68a' : '#7dd3fc');
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = targeting ? '#fde68a' : '#e0f2fe';
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.fillText(complete ? '海图完成' : dish.expedition ? '定位远征船' : targeting ? '取消选向' : '派船远征', r.x + r.width / 2, r.y + 15);
+    ctx.fillStyle = '#a7c7d9';
+    ctx.font = '9px system-ui, sans-serif';
+    const detail = dish.expedition ? `航程 ${Math.floor(dish.expedition.progress * 100)}%` : `发现 ${dish.chartedRoutes.length}/${SEA_REGIONS.length}`;
+    ctx.fillText(detail, r.x + r.width / 2, r.y + 29);
+    if (targeting) {
+      const hint: Rect = { x: (width - 182) / 2, y: bottom - 42, width: 182, height: 30 };
+      drawGlassCard(ctx, hint, 'rgba(8,26,43,0.94)', '#fde68a');
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.fillText('点外围云层 · 确定远征方向', width / 2, hint.y + 19);
+    }
+    ctx.restore();
   }
 
   private drawActiveToolPill(ctx: CanvasRenderingContext2D, w: number, bottomBarY: number): void {
@@ -786,28 +833,7 @@ export class GameRenderer {
 
     const factionColor = (fac: FactionId): string => mapCfg.factions.find((f) => f.id === fac)?.color ?? '#facc15';
 
-    // Subtle glowing orbital rim halo
-    const halo = ctx.createRadialGradient(cx, cy, r * 0.86, cx, cy, r + 18);
-    halo.addColorStop(0, rebel ? 'rgba(244,63,94,0.34)' : frozen ? 'rgba(147,197,253,0.3)' : 'rgba(56,189,248,0.18)');
-    halo.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + 18, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.beginPath();
-    ctx.arc(cx + 2, cy + 5, r + 2, 0, Math.PI * 2);
-    ctx.fill();
-
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.clip();
-
-    // Deep water fill inside clip so zoomed edges stay seamless
-    ctx.fillStyle = st.mapId === 'volcanic_rift' ? '#450a0a' : '#0b2545';
-    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
 
     // Draw zoomed & panned 320x320 terrain canvas pixel-perfectly!
     ctx.imageSmoothingEnabled = false;
@@ -872,7 +898,7 @@ export class GameRenderer {
     // Biome Natural Decor (Pine forests, Alpine rock peaks, Wheat tufts, Cacti/Palms, Ice crystals, Shrooms)
     for (const tr of this.engine.terrain.trees) {
       const pt = this.engine.worldToScreen(tr.x, tr.y);
-      if (pt.sx < cx - r - 20 || pt.sx > cx + r + 20 || pt.sy < cy - r - 20 || pt.sy > cy + r + 20) continue;
+      if (!this.isMarkerVisible(pt.sx, pt.sy)) continue;
       const sprite = EXTRA_SPRITES[tr.kind] ?? EXTRA_SPRITES.pine;
       drawSprite(ctx, `dec_${tr.kind}`, sprite, pt.sx, pt.sy, sprScale * 0.85, true);
     }
@@ -1206,7 +1232,7 @@ export class GameRenderer {
       if (!st.factionAlive[fac]) continue;
       const center = this.engine.terrain.factionCenters[fac];
       const pt = this.engine.worldToScreen(center.x, center.y - 18);
-      if (pt.sx < cx - r + 10 || pt.sx > cx + r - 10 || pt.sy < cy - r + 10 || pt.sy > cy + r - 10) continue;
+      if (!this.isMarkerVisible(pt.sx, pt.sy)) continue;
 
       const bio = getFactionBiomeStats(d, fac);
       const bCfg = BIOMES[bio.biome];
@@ -1283,13 +1309,13 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Combo Banner cleanly tucked inside the upper dish away from rim
+    // The combo banner sits below the status controls.
     if (st.comboBanner) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, st.comboBanner.timer * 1.4);
       ctx.font = 'bold 10.5px system-ui, sans-serif';
       const cw = Math.min(r * 1.4, Math.ceil(ctx.measureText(st.comboBanner.text).width) + 20);
-      const cr: Rect = { x: Math.round(cx - cw / 2), y: cy - r + 26, width: cw, height: 22 };
+      const cr: Rect = { x: Math.round(cx - cw / 2), y: this.engine.dish.stageTop + 74, width: cw, height: 22 };
       drawGlassCard(ctx, cr, 'rgba(8,14,26,0.92)', st.comboBanner.color);
       ctx.fillStyle = st.comboBanner.color;
       ctx.textAlign = 'center';
@@ -1297,35 +1323,7 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Glass Cracks
-    if (st.glassCracks > 0) {
-      ctx.strokeStyle = 'rgba(226,232,240,0.6)';
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < st.glassCracks; i++) {
-        const ang = (i * 1.35) + 0.4;
-        const sx = cx + Math.cos(ang) * r;
-        const sy = cy + Math.sin(ang) * r;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx - Math.cos(ang) * 26, sy - Math.sin(ang) * 26);
-        ctx.stroke();
-      }
-    }
-
-    ctx.restore(); // end dish circular clip
-
-    // Sleek Glass Dish Rim (Lightracer Orbital Bezel)
-    ctx.strokeStyle = rebel ? '#f43f5e' : frozen ? '#93c5fd' : 'rgba(148, 163, 184, 0.55)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r - 3, -Math.PI * 0.85, -Math.PI * 0.25);
-    ctx.stroke();
+    ctx.restore();
   }
 
   private drawWeatherOverlay(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
@@ -1416,7 +1414,7 @@ export class GameRenderer {
     this.zones.legacyBtn = EMPTY_RECT;
     this.zones.pactOpportunityBtn = EMPTY_RECT;
     const st = this.engine.state;
-    if (st.tutorialStep > 0 || this.isOverlayBlockingDish()) return;
+    if (st.tutorialStep > 0 || this.engine.expeditionTargeting || this.isOverlayBlockingDish()) return;
 
     const site = this.engine.visibleLegacySite;
     if (site) {
@@ -1465,8 +1463,8 @@ export class GameRenderer {
   }
 
   private isMarkerVisible(sx: number, sy: number): boolean {
-    const { cx, cy, radius } = this.engine.dish;
-    return Math.hypot(sx - cx, sy - cy) <= radius - 6;
+    const { viewWidth, stageTop, stageBottom } = this.engine.dish;
+    return sx >= 0 && sx <= viewWidth && sy >= stageTop && sy <= stageBottom;
   }
 
   private drawWorldOpportunityLabel(
@@ -1494,8 +1492,8 @@ export class GameRenderer {
     const st = this.engine.state;
     if (!site || st.tutorialStep > 3 || st.activeDrawer !== 'none') return;
     const { sx, sy } = this.engine.worldToScreen(site.x, site.y);
-    const { cx, cy, radius } = this.engine.dish;
-    if (Math.hypot(sx - cx, sy - cy) > radius - 8) return;
+    const { radius } = this.engine.dish;
+    if (!this.isMarkerVisible(sx, sy)) return;
 
     const awaitingRain = st.tutorialStep === 1;
     const aiming = awaitingRain && st.selectedDropper === 'rain_grain';
