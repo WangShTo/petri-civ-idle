@@ -1,15 +1,18 @@
-import { ERAS, MAP_BY_ID } from './config';
+import { ERAS, LAWS, MAP_BY_ID, TECH_STAGE_NAMES } from './config';
 import type { DishTerrain } from './terrain';
 import type {
   CitizenRole,
+  DiplomacyState,
   DishEventId,
   DishSlotState,
   EndingType,
   EraGoal,
   EraIndex,
   FactionId,
+  LawId,
   MapId,
   SeasonType,
+  TechStage,
   ToastTone,
 } from './types';
 
@@ -18,12 +21,62 @@ export function getFactionName(mapId: MapId, fac: FactionId): string {
   return cfg.factions.find((f) => f.id === fac)?.name ?? fac;
 }
 
+export function relationKey(a: FactionId, b: FactionId): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
+}
+
+export function getRelation(d: DishSlotState, a: FactionId, b: FactionId): DiplomacyState {
+  if (a === b) return 'allied';
+  return d.relations[relationKey(a, b)] ?? 'neutral';
+}
+
+export function setRelation(d: DishSlotState, a: FactionId, b: FactionId, state: DiplomacyState): void {
+  if (a === b) return;
+  d.relations[relationKey(a, b)] = state;
+}
+
+export function getAlliesOf(d: DishSlotState, fac: FactionId, active: FactionId[]): FactionId[] {
+  return active.filter((other) => other !== fac && d.factionAlive[other] && getRelation(d, fac, other) === 'allied');
+}
+
+export function countAlliances(d: DishSlotState, active: FactionId[]): number {
+  let count = 0;
+  for (let i = 0; i < active.length; i++) {
+    for (let j = i + 1; j < active.length; j++) {
+      const a = active[i];
+      const b = active[j];
+      if (d.factionAlive[a] && d.factionAlive[b] && getRelation(d, a, b) === 'allied') count += 1;
+    }
+  }
+  return count;
+}
+
 export function getTotalFood(d: DishSlotState): number {
   let sum = 0;
   for (const fac of Object.keys(d.factionFood) as FactionId[]) {
     if (d.factionAlive[fac]) sum += Math.max(0, d.factionFood[fac]);
   }
   return Math.round(sum);
+}
+
+/**
+ * Land & settlement carrying capacity per faction:
+ * Exceeding capacity drives real overpopulation tension, food shortage, border conquest or rebellion!
+ */
+export function getFactionCapacity(d: DishSlotState, fac: FactionId, hasExpansionLaw: boolean, fertLv: number): number {
+  const huts = d.buildings.filter((b) => b.faction === fac && b.type === 'hut').length;
+  const farms = d.buildings.filter((b) => b.faction === fac && b.type === 'farm').length;
+  const territories = (Object.values(d.factionTerritory) as FactionId[]).filter((owner) => owner === fac).length;
+  const base = 5 + huts * 3 + farms * 2 + territories * 4 + fertLv * 2;
+  return Math.round(base * (hasExpansionLaw ? 1.4 : 1));
+}
+
+export function getHighestTech(d: DishSlotState, active: FactionId[]): TechStage {
+  let best: TechStage = 0;
+  for (const f of active) {
+    if (d.factionAlive[f] && d.factionTech[f] > best) best = d.factionTech[f];
+  }
+  return best;
 }
 
 export function pushChronicleEntry(d: DishSlotState, text: string, tone: ToastTone = 'info'): void {
@@ -36,46 +89,47 @@ export function pushChronicleEntry(d: DishSlotState, text: string, tone: ToastTo
     text,
     tone,
   });
-  if (d.chronicleLog.length > 14) d.chronicleLog.pop();
+  if (d.chronicleLog.length > 16) d.chronicleLog.pop();
 }
 
 export function createEraGoals(era: EraIndex): EraGoal[] {
   if (era === 0) {
     return [
-      { id: 'e0_pop', label: '全皿人口达到 14 人', current: 0, target: 14, done: false, rewardFaith: 18, rewardEntropy: 50 },
-      { id: 'e0_farm', label: '总粮仓 ≥ 70 或建成 3 座农田', current: 0, target: 3, done: false, rewardFaith: 16, rewardEntropy: 45 },
+      { id: 'e0_pop', label: '全世人口达到 14 人', current: 0, target: 14, done: false, rewardFaith: 18, rewardEntropy: 55 },
+      { id: 'e0_farm', label: '建成 3 座农田 或 任一族跨入铁器时代', current: 0, target: 3, done: false, rewardFaith: 18, rewardEntropy: 55 },
     ];
   }
   if (era === 1) {
     return [
-      { id: 'e1_survive', label: '挺过或化解 1 次天灾人祸', current: 0, target: 1, done: false, rewardFaith: 24, rewardEntropy: 140 },
-      { id: 'e1_hero', label: '诞生 1 位传奇人物 或 开启多皿', current: 0, target: 1, done: false, rewardFaith: 26, rewardEntropy: 150 },
+      { id: 'e1_diplo', label: '缔结 1 次部落同盟 或 打赢/挺过 1 场灾战', current: 0, target: 1, done: false, rewardFaith: 26, rewardEntropy: 150 },
+      { id: 'e1_tech', label: '迈入【蒸汽黑金】或 诞生传奇英雄', current: 0, target: 1, done: false, rewardFaith: 28, rewardEntropy: 165 },
     ];
   }
   if (era === 2) {
     return [
-      { id: 'e2_wonder', label: '建起 3 座高阶建筑(尖塔/方尖/菌巢/陨坑)', current: 0, target: 3, done: false, rewardFaith: 32, rewardEntropy: 360 },
-      { id: 'e2_pop', label: '人口达 22 或促成 2 次联动/跨皿', current: 0, target: 2, done: false, rewardFaith: 34, rewardEntropy: 420 },
+      { id: 'e2_wonder', label: '建成 2 座奇观/尖塔 或 一统整座世界', current: 0, target: 2, done: false, rewardFaith: 34, rewardEntropy: 360 },
+      { id: 'e2_evo', label: '科技达机械纪元 或 触发 3 次神力联动', current: 0, target: 3, done: false, rewardFaith: 36, rewardEntropy: 420 },
     ];
   }
   return [
-    { id: 'e3_ufo', label: '擦除或击落 2 架叛乱飞碟', current: 0, target: 2, done: false, rewardFaith: 30, rewardEntropy: 0 },
-    { id: 'e3_win', label: '将终局压制推进至 100%', current: 0, target: 100, done: false, rewardFaith: 40, rewardEntropy: 0 },
+    { id: 'e3_climax', label: '完成终局大考（和平盛世加冕 或 破壁压制）', current: 0, target: 100, done: false, rewardFaith: 45, rewardEntropy: 0 },
+    { id: 'e3_wonder', label: '维持世界稳固度 ≥ 60% 或 击落 2 架叛乱飞碟', current: 0, target: 2, done: false, rewardFaith: 35, rewardEntropy: 0 },
   ];
 }
 
 export function evaluateEraGoals(
   d: DishSlotState,
-  dishCount: number,
-  combosAndTransfers: number,
+  ter: DishTerrain,
+  combosAndAlliances: number,
 ): EraGoal[] {
   const newlyCompleted: EraGoal[] = [];
-  const totalFood = getTotalFood(d);
   const farms = d.buildings.filter((b) => b.type === 'farm').length;
   const legends = d.citizens.filter((c) => Boolean(c.legendName)).length;
   const highBlds = d.buildings.filter(
-    (b) => b.type === 'cyber_spire' || b.type === 'monolith' || b.type === 'spore_hive' || b.type === 'crater',
+    (b) => b.type === 'cyber_spire' || b.type === 'monolith' || b.type === 'spore_hive',
   ).length;
+  const bestTech = getHighestTech(d, ter.activeFactions);
+  const alliances = countAlliances(d, ter.activeFactions);
 
   for (const g of d.eraGoals) {
     if (g.done) continue;
@@ -84,25 +138,31 @@ export function evaluateEraGoals(
         g.current = Math.min(g.target, d.citizens.length);
         break;
       case 'e0_farm':
-        g.current = totalFood >= 70 ? g.target : Math.min(g.target, farms);
+        g.current = bestTech >= 1 ? g.target : Math.min(g.target, farms);
         break;
-      case 'e1_survive':
-        g.current = Math.min(g.target, d.disastersSurvived);
+      case 'e1_diplo':
+        g.current = Math.min(g.target, alliances + d.disastersSurvived);
         break;
-      case 'e1_hero':
-        g.current = Math.min(g.target, legends + (dishCount >= 2 ? 1 : 0));
+      case 'e1_tech':
+        g.current = Math.min(g.target, legends + (bestTech >= 2 ? 1 : 0));
         break;
       case 'e2_wonder':
-        g.current = Math.min(g.target, highBlds);
+        g.current = d.unifiedBy ? g.target : Math.min(g.target, highBlds);
         break;
-      case 'e2_pop':
-        g.current = d.citizens.length >= 22 ? g.target : Math.min(g.target, combosAndTransfers);
+      case 'e2_evo':
+        g.current = bestTech >= 3 ? g.target : Math.min(g.target, combosAndAlliances);
         break;
-      case 'e3_ufo':
-        g.current = Math.min(g.target, d.rebellion.defeatedUfos);
+      case 'e3_climax':
+        g.current = d.rebellion.active
+          ? Math.min(100, Math.round(d.rebellion.progress * 100))
+          : Math.min(100, Math.round((d.entropy / ERAS[3].entropyGoal) * 100));
         break;
-      case 'e3_win':
-        g.current = Math.min(g.target, Math.round(d.rebellion.progress * 100));
+      case 'e3_wonder':
+        g.current = d.rebellion.active
+          ? Math.min(2, d.rebellion.defeatedUfos)
+          : d.dishIntegrity >= 60 && highBlds >= 1
+            ? 2
+            : highBlds;
         break;
     }
     if (g.current >= g.target) {
@@ -114,79 +174,160 @@ export function evaluateEraGoals(
 }
 
 /**
- * 计算当前培养皿最直观的一句话实时播报（用于顶部 2 行「当前时刻简报」的第 2 行）。
+ * 动态情境法则筛选器：
+ * 绝不从总池盲抽！强制按【1张地图专属 + 1张当下局势应对 + 1张文明路线】定向挑选 3 张。
+ */
+export function selectContextualLaws(
+  d: DishSlotState,
+  ter: DishTerrain,
+  activeLaws: LawId[],
+): LawId[] {
+  const pool = LAWS.filter((l) => !activeLaws.includes(l.id));
+  if (pool.length <= 3) return pool.map((l) => l.id);
+
+  const picked: LawId[] = [];
+  const pushIfValid = (id?: LawId): boolean => {
+    if (!id || picked.includes(id) || activeLaws.includes(id)) return false;
+    picked.push(id);
+    return true;
+  };
+
+  // Slot 1: Map-specific decree matching current mapId!
+  const mapLaw = pool.find((l) => l.category === 'map' && l.mapOnly === d.mapId);
+  if (mapLaw) {
+    pushIfValid(mapLaw.id);
+  } else {
+    // Fallback to climate/terrain fit if already enacted this map's unique law
+    if (d.temperature <= 5) pushIfValid('glacier_ice_granary');
+    else if (d.temperature >= 34) pushIfValid('volcanic_obsidian_forge');
+    else if (d.radiation >= 20) pushIfValid('fungal_symbiosis_pact');
+  }
+
+  // Slot 2: Live crisis / situation response decree!
+  if (d.unifiedBy) {
+    // Post-unification empire choice!
+    pushIfValid(d.unrest >= 45 ? 'crisis_federal_autonomy' : 'crisis_imperial_centralize');
+  } else if (d.famineActive || getTotalFood(d) <= 28) {
+    pushIfValid('crisis_open_granaries');
+  } else if (d.plagueActive || d.citizens.some((c) => c.infected > 0)) {
+    pushIfValid('crisis_quarantine_edict');
+  } else if (d.fires.length > 0 || d.floodTimer > 0) {
+    pushIfValid('crisis_firebreak_guild');
+  } else if (d.activeWar) {
+    pushIfValid(Math.random() < 0.55 ? 'crisis_war_conscription' : 'crisis_peace_charter');
+  } else if (d.overcrowded) {
+    pushIfValid('crisis_colonial_expansion');
+  } else {
+    const crisisPool = pool.filter((l) => l.category === 'crisis' && !picked.includes(l.id));
+    if (crisisPool.length > 0) {
+      pushIfValid(crisisPool[Math.floor(Math.random() * crisisPool.length)].id);
+    }
+  }
+
+  // Slot 3: Civilization route decree tailored to tech/diplomacy/species!
+  const bestTech = getHighestTech(d, ter.activeFactions);
+  const routeCandidates: LawId[] = [];
+  if (bestTech <= 1) routeCandidates.push('route_steam_revolution', 'route_golden_trade', 'route_iron_hegemony', 'route_hero_epic');
+  else if (bestTech === 2) routeCandidates.push('route_mech_ascension', 'route_aurora_festival', 'route_hero_epic', 'route_beyond_sky');
+  else routeCandidates.push('route_aurora_festival', 'route_mech_ascension', 'route_beyond_sky', 'route_golden_trade');
+
+  if (d.buildings.some((b) => b.type === 'tomb')) routeCandidates.unshift('route_soul_rites');
+  if (d.radiation >= 18) routeCandidates.unshift('route_spore_covenant');
+
+  for (const rid of routeCandidates) {
+    if (picked.length >= 3) break;
+    if (Math.random() < 0.65 || picked.length < 2) pushIfValid(rid);
+  }
+
+  // Fill any remaining slot cleanly from available pool (excluding mismatched mapOnly laws)
+  const fallback = pool.filter((l) => !picked.includes(l.id) && (!l.mapOnly || l.mapOnly === d.mapId));
+  while (picked.length < 3 && fallback.length > 0) {
+    const idx = Math.floor(Math.random() * fallback.length);
+    picked.push(fallback.splice(idx, 1)[0].id);
+  }
+  return picked.slice(0, 3);
+}
+
+/**
+ * 顶部 2 行「实时局势简报」的第 2 行：一眼看懂当前世界正在发生什么！
  */
 export function computeLiveStatus(d: DishSlotState, ter: DishTerrain): string {
   const m = d.mapId;
   if (d.extinctionTimer > 0) {
     const left = Math.max(0, 6.5 - d.extinctionTimer).toFixed(1);
-    return `☠ 灭绝倒计时 ${left}s！皿内已无活人，快点[火花]续火种！`;
+    return `☠ 灭绝倒计时 ${left}s！世界已无活人，快点[生灵]播撒火种！`;
   }
   if (d.rebellion.active) {
-    return `🚨 破壁反击！点选[橡皮擦]划掉飞碟与炮台，压制 ${Math.round(d.rebellion.progress * 100)}%`;
+    return `🚨 破壁反击！点选[擦除]划掉飞碟与炮台，压制 ${Math.round(d.rebellion.progress * 100)}%`;
+  }
+  if (d.tsunamis.length > 0) {
+    return '🌊 大海啸正横扫海岸，永久重塑滩涂地形！';
   }
 
   const alerts: string[] = [];
   const infectedCount = d.citizens.filter((c) => c.infected > 0).length;
-  if (d.fires.length > 0) {
-    alerts.push(`🔥山火蔓延(${d.fires.length}处)`);
-  }
-  if (infectedCount > 0) {
-    alerts.push(`☣瘟疫传染(${infectedCount}人染病)`);
-  }
+  if (d.fires.length > 0) alerts.push(`🔥山火蔓延(${d.fires.length}处)`);
+  if (infectedCount > 0) alerts.push(`☣瘟疫传染(${infectedCount}人)`);
   if (d.famineActive) {
-    const starvingFac = ter.activeFactions.find((f) => d.factionAlive[f] && d.factionFood[f] <= 4);
-    alerts.push(starvingFac ? `🌾${getFactionName(m, starvingFac)}断粮饥荒` : '🌾全皿闹饥荒');
+    const starvingFac = ter.activeFactions.find((f) => d.factionAlive[f] && d.factionFood[f] <= 5);
+    alerts.push(starvingFac ? `🌾${getFactionName(m, starvingFac)}饥荒断粮` : '🌾全世闹饥荒');
   }
   if (d.activeWar) {
     const a = getFactionName(m, d.activeWar.attacker);
     const b = getFactionName(m, d.activeWar.defender);
     alerts.push(`⚔${a}正攻打${b}`);
   }
-  if (d.riotActive) {
+  if (d.rebelFaction) {
+    alerts.push(`🏴${getFactionName(m, d.rebelFaction)}叛军裂土起义`);
+  } else if (d.riotActive) {
     alerts.push('✊怒民举火暴动');
   }
-  if (d.floodTimer > 0) {
-    alerts.push('🌊暴雨内涝淹田');
+  if (d.overcrowded && alerts.length < 2) {
+    alerts.push('🏘人口挤爆触发土地矛盾');
+  }
+  if (d.floodTimer > 0 && alerts.length < 2) {
+    alerts.push('🌊暴雨洪涝淹田');
   }
 
   if (alerts.length > 0) {
     return `⚠ 告急：${alerts.slice(0, 2).join('；')}！`;
   }
 
-  // Peacetime living ecosystem summary
+  if (d.mourningTimer > 0) {
+    return '🕯 战火暂歇，幸存族人正聚于墓碑前点烛哀悼阵亡英灵…';
+  }
+  if (d.celebrationTimer > 0) {
+    return '🎉 全邦举火放烟花欢庆胜利与太平盛世！';
+  }
+
   const livingFacs = ter.activeFactions.filter((f) => d.factionAlive[f]);
-  if (livingFacs.length === 1 && ter.activeFactions.length > 1) {
-    return `👑 ${getFactionName(m, livingFacs[0])}已一统全皿，正扩建城邦迎接新时代。`;
+  const bestTech = getHighestTech(d, ter.activeFactions);
+  const techTag = TECH_STAGE_NAMES[bestTech];
+  if (d.unifiedBy) {
+    return `👑 ${getFactionName(m, d.unifiedBy)}已一统天下(${techTag})，民怨 ${Math.round(d.unrest)}% · 谨防盛极生变。`;
+  }
+
+  const alliances = countAlliances(d, ter.activeFactions);
+  if (alliances > 0) {
+    return `🕊 ${alliances}组部落结盟通商(${techTag})，农耕与技艺稳步演进。`;
   }
 
   const farming = d.citizens.filter((c) => c.state === 'forage').length;
   const building = d.citizens.filter((c) => c.state === 'build').length;
-  const praying = d.citizens.filter((c) => c.state === 'pray').length;
-  const warming = d.citizens.filter((c) => c.state === 'warm').length;
   const trading = d.citizens.filter((c) => c.state === 'trade').length + d.boats.length;
-  const hero = d.citizens.find((c) => Boolean(c.legendName));
-
-  if (hero && Math.random() < 0.2) {
-    return `👑 ${getFactionName(m, hero.faction)}【${hero.legendTitle}·${hero.legendName}】正巡视领地。`;
-  }
-
+  const f0 = livingFacs[0] ? getFactionName(m, livingFacs[0]) : '部落';
   const parts: string[] = [];
-  if (warming >= 2) parts.push('天冷聚火取暖');
-  else if (farming >= 2) parts.push('农夫忙着耕田屯粮');
-  if (building >= 1) parts.push('工匠正自主盖房扩城');
-  if (trading >= 1) parts.push('跨族商队往来贸易');
-  else if (praying >= 2) parts.push('居民围图腾虔诚祈祷');
-
-  const f0 = livingFacs[0] ? getFactionName(m, livingFacs[0]) : '幸存部落';
+  if (farming >= 2) parts.push('耕田屯粮');
+  if (building >= 1) parts.push('筑城扩建');
+  if (trading >= 1) parts.push('跨邦通商');
   if (parts.length === 0) {
-    return `${f0}等 ${livingFacs.length} 族正在开荒发展，局势暂稳。`;
+    return `${f0}等 ${livingFacs.length} 族处于【${techTag}】阶段，正在开荒发展。`;
   }
-  return `${f0}等族${parts.slice(0, 2).join('，')}。`;
+  return `${f0}等族【${techTag}】正忙于${parts.slice(0, 2).join('与')}。`;
 }
 
 /**
- * 中期养成目标指引：告诉玩家当前最接近哪条单局演化终点。
+ * 中期养成路线指引：清晰展示当前文明最接近的终局走向！
  */
 export function getCivRouteSummary(d: DishSlotState, ter: DishTerrain): { routeName: string; detail: string; color: string } {
   const living = ter.activeFactions.filter((f) => d.factionAlive[f]);
@@ -194,36 +335,51 @@ export function getCivRouteSummary(d: DishSlotState, ter: DishTerrain): { routeN
   const ghosts = d.citizens.filter((c) => c.mutation === 'ghost').length;
   const mutants = d.citizens.filter((c) => c.mutation === 'mutant').length;
   const cyborgs = d.citizens.filter((c) => c.mutation === 'cyborg').length;
-  const frost = d.citizens.filter((c) => c.mutation === 'frostborn').length;
+  const bestTech = getHighestTech(d, ter.activeFactions);
+  const alliances = countAlliances(d, ter.activeFactions);
+  const wonders = d.buildings.filter((b) => b.type === 'monolith' || b.type === 'cyber_spire').length;
 
-  if (living.length === 1 && ter.activeFactions.length > 1) {
-    return { routeName: '铁血一统霸权', detail: `${getFactionName(d.mapId, living[0])}吞并全皿，可直冲破壁终局`, color: '#fb923c' };
+  if (d.rebellion.active || d.storyFlags.includes('sky_awoken') || d.glassCracks >= 3) {
+    return { routeName: '高危：破壁觉醒线', detail: '民怨与觉醒将引爆破壁大战（镇压/逆转）', color: '#f43f5e' };
   }
-  if (d.radiation >= 50 || mutants / total >= 0.3) {
-    return { routeName: '菌毯共生进化', detail: `辐射 ${Math.round(d.radiation)}%/85% · 孢子占比 ${Math.round((mutants / total) * 100)}%`, color: '#c084fc' };
+  if (d.unifiedBy) {
+    return {
+      routeName: d.rebelFaction ? '王朝内战危机' : '永耀大一统帝国线',
+      detail: d.rebelFaction
+        ? '叛军裂土起义！镇压可中兴，败亡则裂土崩盘'
+        : `${getFactionName(d.mapId, d.unifiedBy)}已统一，稳民怨建奇观即可加冕盛世`,
+      color: d.rebelFaction ? '#fb7185' : '#facc15',
+    };
   }
-  if (d.temperature <= -10 || frost / total >= 0.25) {
-    return { routeName: '冰封琥珀路线', detail: `低温 ${Math.round(d.temperature)}°C/-22°C · 雪民占比 ${Math.round((frost / total) * 100)}%`, color: '#93c5fd' };
+  if (alliances >= 1 && d.unrest <= 38 && !d.activeWar) {
+    return {
+      routeName: bestTech >= 3 ? '星海启航和平线' : '诸族黄金联邦线',
+      detail: `同盟 ${alliances} 组 · 奇观 ${wonders} 座 · 保持低民怨直达和平终局`,
+      color: bestTech >= 3 ? '#38bdf8' : '#4ade80',
+    };
   }
-  if (cyborgs >= 3) {
-    return { routeName: '霓虹赛博奇点', detail: `义体 ${cyborgs} 人 · 建 2 座霓虹尖塔并通关终局`, color: '#38bdf8' };
+  if (d.radiation >= 45 || mutants / total >= 0.28) {
+    return { routeName: '荧光菌毯共生线', detail: `辐射 ${Math.round(d.radiation)}% · 孢子占比 ${Math.round((mutants / total) * 100)}%`, color: '#c084fc' };
   }
-  if (ghosts / total >= 0.28) {
-    return { routeName: '幽灵接管路线', detail: `幽灵占比 ${Math.round((ghosts / total) * 100)}%/35% · 无视饥荒瘟疫`, color: '#67e8f9' };
+  if (d.temperature <= -10) {
+    return { routeName: '永冬冰封琥珀线', detail: `气温 ${Math.round(d.temperature)}°C / -18°C 冰封界限`, color: '#93c5fd' };
   }
-  if (d.weather === 'aurora' && d.unrest <= 30) {
-    return { routeName: '极光和平飞升', detail: '保持低躁动与极光通关，达成体面告别', color: '#4ade80' };
+  if (cyborgs >= 3 && bestTech >= 3) {
+    return { routeName: '天工机械飞升线', detail: `机械义体 ${cyborgs} 人 · 建 2 座天工尖塔即可飞升`, color: '#22d3ee' };
+  }
+  if (ghosts / total >= 0.25) {
+    return { routeName: '幽冥静谧国度线', detail: `亡灵占比 ${Math.round((ghosts / total) * 100)}%/35% · 冥火接管`, color: '#67e8f9' };
   }
   const eraCfg = ERAS[d.era];
   return {
-    routeName: '主线：破壁试炼',
-    detail: `推进至【${eraCfg.name}】目标 ◈${Math.floor(d.entropy)}/${eraCfg.entropyGoal}`,
+    routeName: `纪元演进 · ${TECH_STAGE_NAMES[bestTech]}`,
+    detail: `推进【${eraCfg.name}】◈${Math.floor(d.entropy)}/${eraCfg.entropyGoal}（和战皆有结局）`,
     color: '#fde047',
   };
 }
 
 /**
- * 依据当前皿内局势，选出最贴切的紧急危机事件（若无紧急灾难则返回 null，再从剧情链/地貌池抽）。
+ * 依据当前世界实况，优先触发最贴切的危机或奇遇事件！
  */
 export function pickCrisisEventIfUrgent(
   d: DishSlotState,
@@ -255,17 +411,34 @@ export function pickCrisisEventIfUrgent(
       titleHint: `${getFactionName(d.mapId, starvingFac)}断粮欲抢仓`,
     };
   }
+  if (d.rebelFaction && d.unifiedBy && !d.seenEvents.includes('crisis_rebel_secession')) {
+    return {
+      eventId: 'crisis_rebel_secession',
+      primary: d.unifiedBy,
+      secondary: d.rebelFaction,
+      titleHint: `${getFactionName(d.mapId, d.rebelFaction)}叛军裂土称王`,
+    };
+  }
   if (d.activeWar) {
     return {
       eventId: 'crisis_border_war',
       primary: d.activeWar.attacker,
       secondary: d.activeWar.defender,
-      titleHint: `${getFactionName(d.mapId, d.activeWar.attacker)}宣战${getFactionName(d.mapId, d.activeWar.defender)}`,
+      titleHint: `${getFactionName(d.mapId, d.activeWar.attacker)}决战${getFactionName(d.mapId, d.activeWar.defender)}`,
+    };
+  }
+  if (d.overcrowded && !d.seenEvents.includes('crisis_overpopulation')) {
+    const f = living[0];
+    return {
+      eventId: 'crisis_overpopulation',
+      primary: f,
+      secondary: otherOf(f),
+      titleHint: `${getFactionName(d.mapId, f)}人满为患争土地`,
     };
   }
   if (d.riotActive || d.unrest >= 72) {
     const f = living[0];
-    return { eventId: 'crisis_civil_riot', primary: f, secondary: otherOf(f), titleHint: `${getFactionName(d.mapId, f)}怒民举火起义` };
+    return { eventId: 'crisis_civil_riot', primary: f, secondary: otherOf(f), titleHint: `${getFactionName(d.mapId, f)}爆发火把暴乱` };
   }
   const hero = d.citizens.find((c) => Boolean(c.legendName));
   if (hero && !d.seenEvents.includes('crisis_hero_coronation')) {
@@ -273,34 +446,34 @@ export function pickCrisisEventIfUrgent(
       eventId: 'crisis_hero_coronation',
       primary: hero.faction,
       secondary: otherOf(hero.faction),
-      titleHint: `${getFactionName(d.mapId, hero.faction)}传奇大英雄崛起`,
+      titleHint: `${getFactionName(d.mapId, hero.faction)}传奇英雄崛起`,
     };
   }
   return null;
 }
 
-const LEGEND_SYLLABLES = ['阿炎', '铁岩', '青穗', '霜牙', '赤羽', '墨工', '星眸', '石斧', '菌语', '沧澜', '烬火', '白鸦'];
+const LEGEND_SYLLABLES = ['阿炎', '铁岩', '青穗', '霜牙', '赤羽', '墨工', '星眸', '石斧', '沧澜', '烬火', '玄甲', '白鸦'];
 
 export function rollLegendIdentity(role: CitizenRole, kills: number, immune: boolean): { name: string; title: string; deed: string } {
   const name = LEGEND_SYLLABLES[Math.floor(Math.random() * LEGEND_SYLLABLES.length)];
   if (kills >= 2 || role === 'soldier') {
-    return { name, title: '铁矛王', deed: `沙场斩敌 ${Math.max(2, kills)} 人，震慑邻族` };
+    return { name, title: '冠军侯', deed: `沙场斩敌 ${Math.max(2, kills)} 人，旗指所向披靡` };
   }
   if (immune) {
-    return { name, title: '瘟疫圣医', deed: '死里逃生获抗体，带领族人渡过疫劫' };
+    return { name, title: '济世圣医', deed: '劫后重生获抗体，带领族人走出瘟疫阴霾' };
   }
   if (role === 'farmer' || role === 'builder') {
-    return { name, title: '垦荒先驱', deed: '垦田建城救全族于饥荒严冬' };
+    return { name, title: '垦荒先驱', deed: '开垦良田筑起高城，救全族于饥荒严冬' };
   }
-  return { name, title: '大先知', deed: '高寿长存并带领部落跨过动荡纪元' };
+  return { name, title: '大先知', deed: '以智慧引领部落跨越时代动荡' };
 }
 
 export function calculateRunLabPoints(d: DishSlotState, ending: EndingType): number {
   const survival = Math.min(24, Math.floor(d.year * 1.4));
-  const eraPts = d.era * 9;
+  const eraPts = d.era * 10;
   const disasterPts = Math.min(25, d.disastersSurvived * 5);
   const popPts = Math.min(10, Math.floor(d.peakPopulation / 3));
-  const clearBonus = ending !== 'extinction' && ending !== 'caged' ? 16 : 4;
+  const clearBonus = ending !== 'extinction' && ending !== 'caged' && ending !== 'rebel_shatter' ? 18 : 6;
   return Math.max(8, 6 + survival + eraPts + disasterPts + popPts + clearBonus);
 }
 

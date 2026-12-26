@@ -1,21 +1,21 @@
 export type DropperId =
-  | 'spark'
+  | 'seed_life'
   | 'rain_grain'
-  | 'oil'
-  | 'totem'
+  | 'heat_flame'
   | 'chill'
+  | 'olive_pact'
   | 'eraser'
+  | 'forge_tech'
+  | 'war_horn'
+  | 'hero_bless'
   | 'bolt'
-  | 'mutagen'
   | 'bridge'
-  | 'rumor'
-  | 'pie'
-  | 'overdrive'
-  | 'pipette'
+  | 'quake_wave'
+  | 'plague_mist'
   | 'plague_phage'
-  | 'ghost_furnace'
+  | 'mutagen'
+  | 'necropolis'
   | 'cyber_patch'
-  | 'meteor'
   | 'monolith';
 
 export type MutationType =
@@ -27,6 +27,10 @@ export type MutationType =
   | 'frostborn'
   | 'cyborg'
   | 'zealot';
+
+export type TechStage = 0 | 1 | 2 | 3; // 0:石器农耕 1:铁器城邦 2:蒸汽黑金 3:机械星海
+
+export type DiplomacyState = 'neutral' | 'trade' | 'allied' | 'war';
 
 export type BuildingType =
   | 'hut'
@@ -77,90 +81,94 @@ export type MetaUpgradeId =
   | 'meta_legend'
   | 'meta_star_seed';
 
+export type LawCategory = 'map' | 'crisis' | 'route';
+
 export type LawId =
-  | 'day_night_shift'
-  | 'ghost_tenure'
-  | 'smog_adapt'
-  | 'strait_rivalry'
-  | 'arc_baptism'
-  | 'hollow_landmark'
-  | 'air_drop_lore'
-  | 'iron_arms'
-  | 'beyond_glass'
-  | 'frozen_strait'
-  | 'spore_fission'
-  | 'acid_tax'
-  | 'rumor_economy'
-  | 'second_evolution'
-  | 'aurora_worship'
-  | 'meteor_tourism'
-  | 'thermal_power'
-  | 'strike_entropy'
-  | 'ghost_board'
-  | 'dish_resonance'
-  | 'star_austerity'
-  | 'smuggler_ferry'
-  | 'mushroom_soup'
-  | 'double_lens'
-  | 'overtime_dividend'
-  | 'ice_sculpture'
-  | 'glass_echo'
-  | 'puppet_council';
+  // Map-specific contextual decrees
+  | 'pangea_border_walls'
+  | 'archipelago_armada'
+  | 'atoll_sacred_tithe'
+  | 'volcanic_obsidian_forge'
+  | 'glacier_ice_granary'
+  | 'fungal_symbiosis_pact'
+  // Live crisis / situation decrees
+  | 'crisis_open_granaries'
+  | 'crisis_war_conscription'
+  | 'crisis_peace_charter'
+  | 'crisis_quarantine_edict'
+  | 'crisis_colonial_expansion'
+  | 'crisis_imperial_centralize'
+  | 'crisis_federal_autonomy'
+  | 'crisis_firebreak_guild'
+  // Civilization route & playstyle decrees
+  | 'route_golden_trade'
+  | 'route_iron_hegemony'
+  | 'route_steam_revolution'
+  | 'route_mech_ascension'
+  | 'route_soul_rites'
+  | 'route_spore_covenant'
+  | 'route_hero_epic'
+  | 'route_storm_baptism'
+  | 'route_aurora_festival'
+  | 'route_beyond_sky';
 
 export type AchievementId =
-  | 'first_flame'
-  | 'borrow_fire'
-  | 'chimney_taller'
-  | 'no_vacation_after_death'
-  | 'smite_test'
-  | 'draw_first'
-  | 'lights_still_on'
-  | 'decent_cooling'
-  | 'left_right_feud'
-  | 'cross_island_migration'
-  | 'glass_tappable'
-  | 'experiment_complete'
-  | 'meteor_test'
-  | 'weather_officer'
-  | 'eco_soup'
-  | 'long_observer'
-  | 'rumor_faster'
-  | 'strait_melee'
-  | 'ice_and_fire'
-  | 'mushroom_dish'
-  | 'cold_adapted'
-  | 'flesh_beta'
-  | 'full_taxonomy'
-  | 'hands_off_2x'
-  | 'ghost_majority'
-  | 'subzero_party'
-  | 'mycelium_label'
-  | 'six_specimens'
-  | 'map_hopper'
-  | 'season_chaos'
-  | 'lab_investor'
-  | 'star_broke'
-  | 'box_opener'
-  | 'law_reroller'
-  | 'event_veteran'
-  | 'speed_demon';
+  | 'genesis_spark'
+  | 'bountiful_rain'
+  | 'heat_and_frost'
+  | 'forge_age'
+  | 'steam_awakening'
+  | 'mech_horizon'
+  | 'gold_vein_choice'
+  | 'black_gold_rush'
+  | 'first_alliance'
+  | 'coalition_war'
+  | 'blood_on_field'
+  | 'mourn_the_fallen'
+  | 'world_unified'
+  | 'rebel_uprising'
+  | 'hero_born'
+  | 'hero_envoy'
+  | 'sky_machine_drop'
+  | 'spore_heresy'
+  | 'ice_fire_clash'
+  | 'earth_shatter'
+  | 'tsunami_survivor'
+  | 'land_raiser'
+  | 'surgical_hand'
+  | 'plague_doctor'
+  | 'herd_immunity'
+  | 'ghost_whisper'
+  | 'frozen_march'
+  | 'wonder_builder'
+  | 'long_chronicle'
+  | 'all_seasons'
+  | 'world_wanderer'
+  | 'decree_architect'
+  | 'fate_weaver'
+  | 'relic_seeker'
+  | 'six_epics'
+  | 'first_ending';
 
 export type AchievementBranch = 'evolve' | 'rivalry' | 'mutate' | 'rebel';
 
 export type EraIndex = 0 | 1 | 2 | 3;
 
 export type EndingType =
-  | 'master'
-  | 'caged'
-  | 'extinction'
+  | 'eternal_empire'
+  | 'golden_federation'
+  | 'star_voyage'
+  | 'crusade_ashes'
+  | 'rebel_shatter'
+  | 'cyber_singularity'
+  | 'spore_bloom'
   | 'ghost_takeover'
   | 'ice_age'
-  | 'spore_bloom'
-  | 'cyber_singularity'
-  | 'crusade_ashes'
   | 'heat_evaporation'
-  | 'bubble_burst'
-  | 'quiet_ascension';
+  | 'cataclysm_deluge'
+  | 'extinction'
+  | 'master'
+  | 'caged';
 
 export interface EndingConfig {
   id: EndingType;
@@ -172,66 +180,63 @@ export interface EndingConfig {
 }
 
 export type StoryFlag =
-  | 'meteor_cult'
-  | 'meteor_lab'
-  | 'workers_ignored'
-  | 'ghost_union'
-  | 'spore_fed'
-  | 'spore_networked'
-  | 'glass_replied'
-  | 'smuggler_pact'
-  | 'monolith_contested';
+  | 'gold_trade'
+  | 'gold_wonder'
+  | 'gold_alliance'
+  | 'oil_steam'
+  | 'oil_weapons'
+  | 'oil_sealed'
+  | 'relic_decoded'
+  | 'relic_worshipped'
+  | 'miners_exploited'
+  | 'spore_crusade'
+  | 'spore_symbiotic'
+  | 'sky_awoken'
+  | 'empire_crowned'
+  | 'rebel_sparked';
 
 export type DishEventId =
-  // 6 Real-Time Dish Crisis Events (triggered directly by live dish conditions!)
+  // Real-Time Live Crisis Events
   | 'crisis_famine_raid'
   | 'crisis_plague_outbreak'
   | 'crisis_border_war'
   | 'crisis_wildfire_panic'
   | 'crisis_hero_coronation'
   | 'crisis_civil_riot'
-  // Chain 1: 陨铁神教线 (3 stages)
-  | 'metal_shard'
-  | 'chain_relic_schism'
-  | 'chain_orbital_signal'
-  // Chain 2: 罢工与幽灵工会线 (3 stages)
-  | 'worker_petition'
-  | 'union_strike'
-  | 'chain_ghost_boardroom'
-  // Chain 3: 荧光菌丝觉醒线 (3 stages)
-  | 'spore_bloom_hint'
-  | 'spore_cuisine'
-  | 'chain_mycelium_hive'
-  // Chain 4: 玻璃外的目光线 (3 stages)
-  | 'glass_whisper'
-  | 'fourth_wall_letter'
-  | 'chain_dish_telescope'
-  // Chain 5: 跨族黑市帝国线 (3 stages)
-  | 'island_trade_fair'
-  | 'strait_smuggler'
-  | 'chain_star_bank'
-  // Standalone & Map-distinct events
-  | 'strait_frost'
-  | 'ghost_inspector'
-  | 'dish_resonance_hum'
-  | 'meteor_tourist_boom'
-  | 'acid_cloud_front'
-  | 'neon_leak'
-  | 'rumor_mill_surge'
-  | 'aurora_omen'
-  | 'prophet_crab'
-  | 'midnight_radio'
-  | 'double_sun_lamp'
-  | 'relic_auction'
-  | 'cyber_bug'
-  | 'cold_snap_tea'
-  | 'glass_condensation';
+  | 'crisis_overpopulation'
+  | 'crisis_unification_coronation'
+  | 'crisis_rebel_secession'
+  | 'crisis_earthquake_omen'
+  | 'crisis_tsunami_surge'
+  // Discovery & Evolution Story Chains (Stone -> Iron -> Steam -> Mech)
+  | 'disc_gold_vein'
+  | 'disc_gold_aftermath'
+  | 'disc_black_gold_oil'
+  | 'disc_steam_smoke'
+  | 'disc_ancient_mech'
+  | 'disc_iron_meteor'
+  | 'disc_ancient_codex'
+  | 'disc_sacred_spring'
+  // Species & Hero Drag-Drop Linkage Events
+  | 'drag_hero_envoy'
+  | 'drag_sky_machine'
+  | 'drag_spore_heresy'
+  | 'drag_ghost_haunt'
+  | 'drag_ice_fire_miracle'
+  // Diplomacy & World Living Events
+  | 'diplo_coalition_call'
+  | 'diplo_trade_caravan'
+  | 'diplo_border_marriage'
+  | 'diplo_prophet_omen'
+  | 'diplo_harvest_feast'
+  | 'diplo_war_memorial'
+  | 'diplo_sky_crack_whisper';
 
 export type GamePhase = 'menu' | 'running' | 'filter' | 'ending';
 
 export type ToastTone = 'info' | 'good' | 'warn' | 'danger';
 
-export type ParticleKind = 'pixel' | 'smoke' | 'spark' | 'ring' | 'flash' | 'text';
+export type ParticleKind = 'pixel' | 'smoke' | 'spark' | 'ring' | 'flash' | 'text' | 'firework';
 
 export type CitizenState =
   | 'idle'
@@ -244,6 +249,8 @@ export type CitizenState =
   | 'fight'
   | 'flee'
   | 'riot'
+  | 'mourn'
+  | 'celebrate'
   | 'float';
 
 export type CitizenRole =
@@ -255,7 +262,7 @@ export type CitizenRole =
   | 'trader'
   | 'rebel';
 
-export type CarryItem = 'none' | 'grain' | 'wood' | 'spear' | 'torch' | 'crate' | 'sign';
+export type CarryItem = 'none' | 'grain' | 'wood' | 'spear' | 'torch' | 'crate' | 'banner' | 'candle' | 'rifle';
 
 export type BoatState = 'outbound' | 'docked' | 'returning';
 
@@ -265,6 +272,64 @@ export interface FactionInfo {
   id: FactionId;
   name: string;
   color: string;
+}
+
+export interface TerrainMod {
+  kind: 'fissure' | 'submerge' | 'uplift' | 'mycelium' | 'scorch';
+  x: number;
+  y: number;
+  x2?: number;
+  y2?: number;
+  radius: number;
+}
+
+export interface ProjectileFx {
+  id: string;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  progress: number; // 0..1
+  speed: number;
+  kind: 'arrow' | 'laser' | 'cannon';
+  color: string;
+}
+
+export interface SlashFx {
+  id: string;
+  x: number;
+  y: number;
+  angle: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface TsunamiWave {
+  id: string;
+  originX: number;
+  originY: number;
+  dirX: number;
+  dirY: number;
+  pos: number; // distance traveled from edge
+  maxPos: number;
+  width: number;
+  appliedSubmerge: boolean;
+}
+
+export interface EraserCleanZone {
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface DecreeBeamFx {
+  color: string;
+  title: string;
+  timer: number;
+  maxTimer: number;
 }
 
 export interface Citizen {
@@ -285,10 +350,10 @@ export interface Citizen {
   bornAt: number;
   hp: number;
   maxHp: number;
-  hunger: number; // 0..100 (>=75 starving, >=100 dies)
+  hunger: number;
   fatigue: number;
-  infected: number; // 0 = healthy, >0 = contagious plague progress (0..100)
-  immune: boolean; // permanent plague immunity after recovery / phage
+  infected: number;
+  immune: boolean;
   kills: number;
   workDone: number;
   legendName?: string;
@@ -308,14 +373,14 @@ export interface Building {
   maxHp: number;
   progress: number;
   active: boolean;
-  label?: string; // e.g., legend name on tomb
+  label?: string;
 }
 
 export interface FireSpot {
   id: string;
   x: number;
   y: number;
-  intensity: number; // 0.5 .. 1.6
+  intensity: number;
   life: number;
   spreadCooldown: number;
 }
@@ -502,6 +567,8 @@ export interface QueuedDishEvent {
   eventId: DishEventId;
   delaySec: number;
   reason: string;
+  primaryFaction?: FactionId;
+  secondaryFaction?: FactionId;
 }
 
 export interface DropperConfig {
@@ -568,10 +635,14 @@ export interface MetaUpgradeConfig {
 export interface LawConfig {
   id: LawId;
   name: string;
+  category: LawCategory;
+  tag: string;
   desc: string;
+  immediateEffect: string;
   flavor: string;
   color: string;
   iconKey: string;
+  mapOnly?: MapId;
 }
 
 export interface AchievementConfig {
@@ -659,6 +730,9 @@ export interface GameStats {
   warsFought: number;
   plaguesCured: number;
   firesExtinguished: number;
+  alliancesFormed: number;
+  quakesTriggered: number;
+  tsunamisTriggered: number;
   totalPlaySec: number;
 }
 
@@ -669,9 +743,6 @@ export interface RebellionState {
   progress: number;
 }
 
-/**
- * Snapshot of one live Petri Dish on the multi-dish workbench (up to 3 running simultaneously!).
- */
 export interface DishSlotState {
   slotIndex: number;
   mapId: MapId;
@@ -688,12 +759,28 @@ export interface DishSlotState {
   factionFood: Record<FactionId, number>;
   factionAlive: Record<FactionId, boolean>;
   factionTerritory: Record<FactionId, FactionId>;
+  factionTech: Record<FactionId, TechStage>;
+  factionTechXp: Record<FactionId, number>;
+  factionMorale: Record<FactionId, number>; // 0..100
+  relations: Record<string, DiplomacyState>;
+  unifiedBy: FactionId | null;
+  unifiedYears: number;
+  rebelFaction: FactionId | null;
+  celebrationTimer: number;
+  mourningTimer: number;
+  terrainMods: TerrainMod[];
+  projectiles: ProjectileFx[];
+  slashes: SlashFx[];
+  tsunamis: TsunamiWave[];
+  cleanZones: EraserCleanZone[];
+  decreeBeam: DecreeBeamFx | null;
   activeWar: ActiveWar | null;
   fires: FireSpot[];
   floodTimer: number;
   famineActive: boolean;
   plagueActive: boolean;
   riotActive: boolean;
+  overcrowded: boolean;
   extinctionTimer: number;
   disastersSurvived: number;
   peakPopulation: number;
@@ -738,7 +825,7 @@ export interface DishSlotState {
   chronicle: string;
   comboBanner: { text: string; color: string; timer: number } | null;
   lawMilestoneMask: number;
-  extremeTimer: { ice: number; heat: number; spore: number; crusade: number; bubble: number };
+  extremeTimer: { ice: number; heat: number; spore: number; crusade: number; deluge: number; golden: number };
   passiveTick: number;
   boatSpawnTick: number;
   battleTick: number;
@@ -753,13 +840,12 @@ export interface DishSlotState {
 export interface GameState {
   version: number;
   phase: GamePhase;
-  // Multi-Dish Workbench (up to 3 live dishes!)
   activeDishIndex: number;
   unlockedDishSlots: number;
   dishes: DishSlotState[];
   pipetteSample: PipetteSample | null;
 
-  // Mirror of active dish fields for seamless rendering & inspection
+  // Mirror of active dish
   mapId: MapId;
   season: SeasonType;
   seasonTimer: number;
@@ -773,12 +859,24 @@ export interface GameState {
   factionFood: Record<FactionId, number>;
   factionAlive: Record<FactionId, boolean>;
   factionTerritory: Record<FactionId, FactionId>;
+  factionTech: Record<FactionId, TechStage>;
+  relations: Record<string, DiplomacyState>;
+  unifiedBy: FactionId | null;
+  rebelFaction: FactionId | null;
+  celebrationTimer: number;
+  mourningTimer: number;
   activeWar: ActiveWar | null;
   fires: FireSpot[];
+  projectiles: ProjectileFx[];
+  slashes: SlashFx[];
+  tsunamis: TsunamiWave[];
+  cleanZones: EraserCleanZone[];
+  decreeBeam: DecreeBeamFx | null;
   floodTimer: number;
   famineActive: boolean;
   plagueActive: boolean;
   riotActive: boolean;
+  overcrowded: boolean;
   extinctionTimer: number;
   disastersSurvived: number;
   eraGoals: EraGoal[];
@@ -811,7 +909,6 @@ export interface GameState {
   chronicle: string;
   comboBanner: { text: string; color: string; timer: number } | null;
 
-  // Shared Lab State
   speedMultiplier: SpeedMultiplier;
   speed2xLocked: boolean;
   tiltedDropperId: DropperId | null;
@@ -836,8 +933,8 @@ export interface GameState {
   activeLaws: LawId[];
   pendingLawChoices: LawId[];
 
-  // Modals & Onboarding
-  tutorialStep: number; // 0 = off, 1..4 = interactive guided steps
+  // Interactive 5-step onboarding
+  tutorialStep: number; // 0 = off, 1..5 = hands-on interactive guided steps
   guideModalOpen: boolean;
   achModalOpen: boolean;
   upgradeModalOpen: boolean;
@@ -846,7 +943,6 @@ export interface GameState {
   envDetailExpanded: boolean;
   chronicleExpanded: boolean;
 
-  // Entities of active dish (direct references to active DishSlotState arrays)
   citizens: Citizen[];
   buildings: Building[];
   boats: Boat[];

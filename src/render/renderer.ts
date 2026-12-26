@@ -9,9 +9,10 @@ import {
   MAP_BY_ID,
   META_UPGRADES,
   SEASON_BY_ID,
+  TECH_STAGE_NAMES,
 } from '../core/config';
 import { ENDING_LIST, ENDINGS } from '../core/dialogue';
-import { seasonIcon } from '../core/ecosystem';
+import { getRelation, seasonIcon } from '../core/ecosystem';
 import type { GameEngine } from '../core/engine';
 import { WORLD_RADIUS } from '../core/terrain';
 import type {
@@ -96,13 +97,13 @@ const WEATHER_LABELS: Record<WeatherType, { icon: string; name: string; color: s
 const EMPTY_RECT: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
 const COMBO_RECIPES: Array<{ title: string; formula: string; color: string }> = [
-  { title: '🌧 久旱甘霖救灾', formula: '饥荒/山火时放 [甘霖] → 灭火赐粮 +32◈ +16★', color: '#38bdf8' },
-  { title: '💉 群体免疫', formula: '瘟疫爆发时放 [噬菌] → 根治+永久抗体 +56◈ +16★', color: '#a3e635' },
-  { title: '💥 油火爆燃', formula: '[黑油/炼油厂] + [火花/落雷] → 爆产熵 +38◈', color: '#f97316' },
-  { title: '❄ 热冲击凝晶', formula: '高温≥40°C 放 [降温] → 灭火降温 +18★ +36◈', color: '#67e8f9' },
-  { title: '⚔ 全面圣战', formula: '[图腾/方尖碑] 旁放 [谣言] → 部落大战 +48◈', color: '#fb7185' },
-  { title: '🧬 跨皿杂交/投毒', formula: '[移液] 吸取异变/病菌切皿投放 → +88~110◈', color: '#2dd4bf' },
-  { title: '🔥❄ 冰火奇点', formula: '雪民移液入火山 / 黑油移液入碎冰 → +160◈ +28★', color: '#fde047' },
+  { title: '🔥⚒ 烈焰助锻跃迁', formula: '在铁炉/篝火旁施放 [烈焰] → 炉温猛涨加速跨入铁器/蒸汽！', color: '#f97316' },
+  { title: '❄🔥 冰火激荡奇观', formula: '高温时放[寒霜] 或 空手把[雪民]拖进火山区 → 凝晶降温 +◈+★', color: '#38bdf8' },
+  { title: '👑 英雄孤胆使者', formula: '空手把带金冠的[传奇英雄]拖进敌族领地 → 触发劝和/斩将剧情！', color: '#fde047' },
+  { title: '🤖 天降神机启蒙', formula: '空手把[机械义体]拖去石器原始部落 → 拆解逆向直升蒸汽机械！', color: '#22d3ee' },
+  { title: '🍄 孢子异端讨伐', formula: '空手把[孢子异种]拖进凡人农田 → 铺菌毯或逼出诸族合剿同盟！', color: '#c084fc' },
+  { title: '👻 幽冥夜袭惊魂', formula: '空手把[亡灵]拖进敌军营地 → 吓溃敌方士气并触发招魂分支！', color: '#67e8f9' },
+  { title: '🌋🌊 地震海啸改地形', formula: '[震浪]滴陆地→裂峡谷震出黄金/石油；滴海面→海啸淹没滩涂！', color: '#fb7185' },
 ];
 
 export class GameRenderer {
@@ -173,10 +174,16 @@ export class GameRenderer {
     if (st.tutorialStep > 0) {
       if (hitRect(this.zones.tutSkipBtn, x, y)) {
         this.engine.skipTutorial();
-      } else if (hitRect(this.zones.tutNextBtn, x, y)) {
-        this.engine.advanceTutorial();
+        return true;
       }
-      return true;
+      if (hitRect(this.zones.tutNextBtn, x, y)) {
+        this.engine.advanceTutorial();
+        return true;
+      }
+      // Steps 1-3 are hands-on interactive: let taps pass through to dock & world!
+      if (st.tutorialStep >= 4) {
+        return true;
+      }
     }
 
     if (st.guideModalOpen) {
@@ -378,10 +385,10 @@ export class GameRenderer {
     const bottomDockH = 132 + safe.bottom;
     const bottomDockY = height - bottomDockH;
 
-    const playTop = toastY + 10;
-    const playBottom = bottomDockY - 8;
-    const availH = Math.max(166, playBottom - playTop);
-    const dishR = Math.floor(Math.min(width * 0.452, availH * 0.485));
+    const playTop = toastY + 8;
+    const playBottom = bottomDockY - 6;
+    const availH = Math.max(170, playBottom - playTop);
+    const dishR = Math.floor(Math.min(width * 0.468, availH * 0.492));
     const dishCX = Math.floor(width / 2);
     const dishCY = Math.floor(playTop + availH / 2);
     this.engine.updateDishTransform(dishCX, dishCY, dishR, width, height);
@@ -501,7 +508,7 @@ export class GameRenderer {
     drawSprite(ctx, 'flask_btn', EXTRA_SPRITES.flask, upgradeRect.x + 15, upgradeRect.y + 14, 1.9, true);
     ctx.font = 'bold 8px system-ui, sans-serif';
     ctx.fillStyle = canBuyLab ? '#fef08a' : '#94a3b8';
-    ctx.fillText('升级', upgradeRect.x + 15, upgradeRect.y + 34);
+    ctx.fillText('圣坛', upgradeRect.x + 15, upgradeRect.y + 34);
 
     this.drawPixelBox(ctx, guideRect, '#172336', '#38bdf8');
     ctx.font = 'bold 13px ui-monospace, monospace';
@@ -532,7 +539,7 @@ export class GameRenderer {
     ctx.font = '10px system-ui, sans-serif';
     ctx.fillStyle = st.rebellion.active ? '#fda4af' : '#cbd5e1';
     const subTxt = st.rebellion.active
-      ? `皿体 ${Math.round(st.dishIntegrity)}% · 破壁终局`
+      ? `天穹 ${Math.round(st.dishIntegrity)}% · 破壁大考`
       : `第${st.year}年 · ${eraCfg.name}`;
     ctx.fillText(subTxt, resX, y + 32, maxW);
 
@@ -623,7 +630,7 @@ export class GameRenderer {
       ctx.textAlign = 'center';
       ctx.font = 'bold 9px system-ui, sans-serif';
       ctx.fillStyle = free ? '#4ade80' : st.faith >= cost ? '#fde047' : '#94a3b8';
-      ctx.fillText(free ? '+免费新皿' : `+新皿${cost}★`, r.x + addW / 2, r.y + 13);
+      ctx.fillText(free ? '+免费新世' : `+新世${cost}★`, r.x + addW / 2, r.y + 13);
       ctx.textAlign = 'left';
     } else {
       this.zones.addDishBtn = { ...EMPTY_RECT };
@@ -660,13 +667,13 @@ export class GameRenderer {
     ctx.fillStyle = '#e2e8f0';
     ctx.fillText(`温度 ${Math.round(st.temperature)}°C  ·  辐射 ${Math.round(st.radiation)}%  ·  雾霾 ${Math.round(st.smogLevel * 100)}%`, cx + 10, y + 36);
     ctx.fillStyle = st.schism >= 60 || st.unrest >= 55 ? '#fb923c' : '#cbd5e1';
-    ctx.fillText(`分裂 ${Math.round(st.schism)}%  ·  躁动 ${Math.round(st.unrest)}%  ·  居民 ${st.citizens.length}/${this.engine.maxCitizensCap()}`, cx + 10, y + 53);
+    ctx.fillText(`分裂 ${Math.round(st.schism)}%  ·  民怨 ${Math.round(st.unrest)}%  ·  人口 ${st.citizens.length}/${this.engine.maxCitizensCap()}`, cx + 10, y + 53);
 
     ctx.font = '9px system-ui, sans-serif';
     ctx.fillStyle = sCfg.color;
     ctx.fillText(`当前季节：${sCfg.icon}${sCfg.name}（${sCfg.desc}）· 天气:${wInfo.name}`, cx + 10, y + 71, cw - 18);
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(`提示：点上方当前皿标签可换地图；高躁动(>50%)会削减★产出`, cx + 10, y + 89, cw - 18);
+    ctx.fillText(`提示：点上方世界标签可换地图；人口超承载力将触发土地战争或暴乱`, cx + 10, y + 89, cw - 18);
   }
 
   /**
@@ -788,7 +795,7 @@ export class GameRenderer {
       ctx.font = 'bold 9.5px system-ui, sans-serif';
       ctx.fillStyle = g.done ? '#4ade80' : '#e2e8f0';
       ctx.fillText(
-        `${g.done ? '✓' : '○'} ${g.label} (${g.current}/${g.target})  [奖 +${g.rewardFaith}★ +2🧪]`,
+        `${g.done ? '✓' : '○'} ${g.label} (${g.current}/${g.target})  [奖 +${g.rewardFaith}★]`,
         mx + 10,
         gy,
         mw - 20,
@@ -796,14 +803,15 @@ export class GameRenderer {
       gy += 15;
     }
 
-    // Per-faction food & population summary
+    // Per-faction food, tech stage & population summary
     const mapCfg = MAP_BY_ID[st.mapId];
     const facLine = mapCfg.factions
       .map((f) => {
         const alive = st.factionAlive[f.id];
         const pop = st.citizens.filter((c) => c.faction === f.id).length;
         const food = Math.round(st.factionFood[f.id] || 0);
-        return alive ? `${f.name}:${pop}人/${food}粮` : `${f.name}:灭绝`;
+        const tech = TECH_STAGE_NAMES[st.factionTech[f.id] ?? 0].slice(0, 2);
+        return alive ? `${f.name}(${tech}):${pop}人/${food}粮` : `${f.name}:灭`;
       })
       .join(' · ');
     ctx.font = '9px ui-monospace, monospace';
@@ -912,11 +920,96 @@ export class GameRenderer {
       }
     }
 
-    const sprScale = Math.max(1.5, Math.min(2.3, scale * 0.84));
+    const sprScale = Math.max(1.25, Math.min(2.05, scale * 0.94));
     for (const tr of this.engine.terrain.trees) {
       const pt = this.engine.worldToScreen(tr.x, tr.y);
       const sprite = EXTRA_SPRITES[tr.kind] ?? EXTRA_SPRITES.pine;
       drawSprite(ctx, `dec_${tr.kind}`, sprite, pt.sx, pt.sy, sprScale * 0.82, true);
+    }
+
+    // Glowing Blue-Gold Diplomatic Alliance Lines between Allied Capitals!
+    const actFacs = this.engine.terrain.activeFactions;
+    for (let i = 0; i < actFacs.length; i++) {
+      for (let j = i + 1; j < actFacs.length; j++) {
+        const a = actFacs[i];
+        const b = actFacs[j];
+        if (!st.factionAlive[a] || !st.factionAlive[b]) continue;
+        const rel = getRelation(this.engine.activeDish(), a, b);
+        if (rel === 'allied' || rel === 'war') {
+          const p1 = this.engine.worldToScreen(this.engine.terrain.factionCenters[a].x, this.engine.terrain.factionCenters[a].y);
+          const p2 = this.engine.worldToScreen(this.engine.terrain.factionCenters[b].x, this.engine.terrain.factionCenters[b].y);
+          ctx.save();
+          ctx.setLineDash(rel === 'allied' ? [6, 4] : [3, 3]);
+          ctx.lineDashOffset = -t * (rel === 'allied' ? 12 : 20);
+          ctx.strokeStyle = rel === 'allied' ? 'rgba(56,189,248,0.68)' : 'rgba(239,68,68,0.65)';
+          ctx.lineWidth = rel === 'allied' ? 2 : 1.8;
+          ctx.beginPath();
+          ctx.moveTo(p1.sx, p1.sy);
+          ctx.lineTo(p2.sx, p2.sy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const mx = (p1.sx + p2.sx) / 2;
+          const my = (p1.sy + p2.sy) / 2;
+          ctx.font = '10px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(rel === 'allied' ? '🕊' : '⚔', mx, my + 3);
+          ctx.restore();
+        }
+      }
+    }
+
+    // Famine Dry Cracked Earth Tint over Starving Territories!
+    for (const fac of actFacs) {
+      if (st.factionAlive[fac] && (st.factionFood[fac] ?? 0) <= 6) {
+        const cPt = this.engine.worldToScreen(this.engine.terrain.factionCenters[fac].x, this.engine.terrain.factionCenters[fac].y);
+        const fg = ctx.createRadialGradient(cPt.sx, cPt.sy, 4, cPt.sx, cPt.sy, 46);
+        fg.addColorStop(0, 'rgba(180,83,9,0.34)');
+        fg.addColorStop(1, 'rgba(180,83,9,0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(cPt.sx, cPt.sy, 46, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(120,53,15,0.58)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cPt.sx - 16, cPt.sy - 6);
+        ctx.lineTo(cPt.sx - 4, cPt.sy + 2);
+        ctx.lineTo(cPt.sx + 12, cPt.sy - 4);
+        ctx.moveTo(cPt.sx - 4, cPt.sy + 2);
+        ctx.lineTo(cPt.sx + 2, cPt.sy + 14);
+        ctx.stroke();
+      }
+    }
+
+    // Toxic Green Ground Miasma Pools under Plague Clusters!
+    for (const c of st.citizens) {
+      if (c.infected > 0) {
+        const pt = this.engine.worldToScreen(c.x, c.y);
+        const mg = ctx.createRadialGradient(pt.sx, pt.sy, 2, pt.sx, pt.sy, 22 + Math.sin(t * 5 + c.x) * 3);
+        mg.addColorStop(0, 'rgba(132,204,22,0.32)');
+        mg.addColorStop(1, 'rgba(132,204,22,0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy, 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Surgical Eraser Active Quarantine / Firebreak Clean Zones!
+    for (const z of st.cleanZones) {
+      const pt = this.engine.worldToScreen(z.x, z.y);
+      const zr = z.radius * scale;
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.85, z.life / 3);
+      ctx.strokeStyle = '#f472b6';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(pt.sx, pt.sy, zr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(244,114,182,0.1)';
+      ctx.fill();
+      ctx.restore();
     }
 
     for (const boat of st.boats) {
@@ -947,8 +1040,51 @@ export class GameRenderer {
     for (const b of st.buildings) {
       const pt = this.engine.worldToScreen(b.x, b.y);
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.fillRect(pt.sx - 9, pt.sy + 5, 18, 4);
+      ctx.fillRect(pt.sx - 8, pt.sy + 5, 16, 3);
+      ctx.save();
+      if (b.type === 'farm' && (st.factionFood[b.faction] ?? 20) <= 6) {
+        ctx.filter = 'sepia(0.85) brightness(0.75)';
+      }
       drawSprite(ctx, `bld_${b.type}`, BUILDING_SPRITES[b.type], pt.sx, pt.sy, sprScale, true);
+      ctx.restore();
+
+      // Flickering Mourning Candles around Tombstones!
+      if (b.type === 'tomb') {
+        const flick = Math.sin(t * 14 + b.x) > 0 ? 1 : 0;
+        const cg = ctx.createRadialGradient(pt.sx, pt.sy + 2, 1, pt.sx, pt.sy + 2, st.mourningTimer > 0 ? 18 : 11);
+        cg.addColorStop(0, st.mourningTimer > 0 ? 'rgba(254,249,195,0.65)' : 'rgba(254,240,138,0.28)');
+        cg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy + 2, st.mourningTimer > 0 ? 18 : 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(Math.round(pt.sx - 6), Math.round(pt.sy + 2 - flick), 2, 3);
+        ctx.fillRect(Math.round(pt.sx + 5), Math.round(pt.sy + 2 + flick), 2, 3);
+        if (b.label) {
+          ctx.font = 'bold 7.5px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText(b.label, pt.sx, pt.sy - 8);
+          ctx.textAlign = 'left';
+        }
+      }
+
+      // Burning Smoke & Flames on War-Damaged Buildings!
+      if (b.hp < b.maxHp * 0.85) {
+        const flick = Math.sin(t * 16 + b.x) * 2;
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(Math.round(pt.sx - 3), Math.round(pt.sy - 7), 6, 5);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(Math.round(pt.sx - 1), Math.round(pt.sy - 9 + flick * 0.4), 3, 4);
+        ctx.fillStyle = 'rgba(71,85,105,0.68)';
+        ctx.fillRect(Math.round(pt.sx - 2), Math.round(pt.sy - 14 - ((t * 10) % 6)), 4, 4);
+        // Building mini HP bar
+        ctx.fillStyle = '#090c12';
+        ctx.fillRect(Math.round(pt.sx - 8), Math.round(pt.sy + 8), 16, 2.5);
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(Math.round(pt.sx - 8), Math.round(pt.sy + 8), Math.max(1, Math.round((b.hp / b.maxHp) * 16)), 2.5);
+      }
 
       // Highlight Rebel Turrets explicitly in Stage IV so players know to erase/zap them!
       if (b.type === 'turret') {
@@ -1036,17 +1172,19 @@ export class GameRenderer {
       const pt = this.engine.worldToScreen(c.x, c.y);
       const bob =
         c.mutation === 'ghost'
-          ? Math.sin(t * 4 + c.stepPhase) * 3
-          : c.state === 'walk' || c.state === 'forage' || c.state === 'fight' || c.state === 'flee' || c.state === 'riot'
-            ? (Math.floor(c.stepPhase) % 2) * -2
-            : 0;
+          ? Math.sin(t * 4 + c.stepPhase) * 3.2
+          : c.state === 'celebrate'
+            ? -Math.abs(Math.sin(t * 10 + c.stepPhase)) * 5.5
+            : c.state === 'walk' || c.state === 'forage' || c.state === 'fight' || c.state === 'flee' || c.state === 'riot'
+              ? (Math.floor(c.stepPhase) % 2) * -2
+              : 0;
       const lift = c.heldByGod ? -10 : 0;
       const sy = pt.sy + bob + lift;
 
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.fillRect(pt.sx - 4, pt.sy + 6, 8, 2);
 
-      // Toxic green pulsing contagion aura for plague carriers
+      // Toxic green pulsing contagion aura / Legendary aura / Species distinction!
       if (c.infected > 0) {
         const pg = ctx.createRadialGradient(pt.sx, sy, 2, pt.sx, sy, 13 + Math.sin(t * 8) * 2);
         pg.addColorStop(0, 'rgba(163,230,53,0.58)');
@@ -1056,32 +1194,67 @@ export class GameRenderer {
         ctx.arc(pt.sx, sy, 14, 0, Math.PI * 2);
         ctx.fill();
       } else if (c.legendName) {
-        const lg = ctx.createRadialGradient(pt.sx, sy, 2, pt.sx, sy, 14);
-        lg.addColorStop(0, 'rgba(253,224,71,0.48)');
+        const lg = ctx.createRadialGradient(pt.sx, sy, 2, pt.sx, sy, 16);
+        lg.addColorStop(0, 'rgba(253,224,71,0.58)');
         lg.addColorStop(1, 'rgba(253,224,71,0)');
         ctx.fillStyle = lg;
         ctx.beginPath();
-        ctx.arc(pt.sx, sy, 14, 0, Math.PI * 2);
+        ctx.arc(pt.sx, sy, 16, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (c.mutation === 'mutant') {
+        const mg = ctx.createRadialGradient(pt.sx, sy, 2, pt.sx, sy, 11);
+        mg.addColorStop(0, 'rgba(192,132,252,0.42)');
+        mg.addColorStop(1, 'rgba(192,132,252,0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(pt.sx, sy, 11, 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.save();
-      if (c.mutation === 'ghost') ctx.globalAlpha = 0.84;
+      if (c.mutation === 'ghost') ctx.globalAlpha = 0.72 + Math.sin(t * 6 + c.stepPhase) * 0.14;
       else if (c.hunger >= 75) ctx.globalAlpha = 0.68;
-      drawSprite(ctx, `cit_${c.mutation}`, CITIZEN_SPRITES[c.mutation], pt.sx, sy, sprScale * 0.92, true);
+      const sizeBoost = c.mutation === 'mutant' || c.legendName ? 1.12 : 0.94;
+      drawSprite(ctx, `cit_${c.mutation}`, CITIZEN_SPRITES[c.mutation], pt.sx, sy, sprScale * sizeBoost, true);
       ctx.restore();
 
-      // Tiny held item / behavior icon right next to citizen hand!
-      if (c.state === 'fight' || c.carry === 'spear') {
+      // Prominent War Banners, Rebel Flags, Mourning Candles, Rifles, Spears & Tools!
+      if (c.carry === 'banner' || (c.role === 'rebel' && c.state === 'riot')) {
+        const wave = Math.sin(t * 10 + c.x) * 1.5;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(Math.round(pt.sx + 5), Math.round(sy - 16), 2, 19);
+        const flagCol = c.role === 'rebel' ? '#18181b' : factionColor(c.faction);
+        ctx.fillStyle = flagCol;
+        ctx.fillRect(Math.round(pt.sx + 7), Math.round(sy - 16 + wave * 0.4), 9, 6);
+        if (c.role === 'rebel') {
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(Math.round(pt.sx + 9), Math.round(sy - 15 + wave * 0.4), 5, 3);
+        } else {
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(Math.round(pt.sx + 9), Math.round(sy - 14 + wave * 0.4), 4, 2);
+        }
+      } else if (c.carry === 'candle' || c.state === 'mourn') {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(Math.round(pt.sx + 4), Math.round(sy - 3), 2, 5);
+        ctx.fillStyle = Math.floor(t * 12) % 2 === 0 ? '#fef08a' : '#fb923c';
+        ctx.fillRect(Math.round(pt.sx + 4), Math.round(sy - 6), 2, 3);
+      } else if (c.carry === 'rifle') {
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(Math.round(pt.sx + 4), Math.round(sy - 2), 7, 2);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(Math.round(pt.sx + 10), Math.round(sy - 2), 2, 2);
+      } else if (c.state === 'fight' || c.carry === 'spear') {
         ctx.fillStyle = '#cbd5e1';
-        ctx.fillRect(Math.round(pt.sx + 5), Math.round(sy - 7), 2, 11);
+        ctx.fillRect(Math.round(pt.sx + 5), Math.round(sy - 8), 2, 12);
         ctx.fillStyle = '#fef08a';
-        ctx.fillRect(Math.round(pt.sx + 5), Math.round(sy - 9), 2, 2);
-      } else if (c.state === 'riot' || c.carry === 'torch' || c.carry === 'sign') {
+        ctx.fillRect(Math.round(pt.sx + 5), Math.round(sy - 10), 2, 2);
+      } else if (c.state === 'riot' || c.carry === 'torch') {
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(Math.round(pt.sx + 5), Math.round(sy - 7), 2, 9);
         ctx.fillStyle = '#ef4444';
-        ctx.fillRect(Math.round(pt.sx + 4), Math.round(sy - 9), 5, 4);
+        ctx.fillRect(Math.round(pt.sx + 4), Math.round(sy - 10), 4, 4);
         ctx.fillStyle = '#fde047';
-        ctx.fillRect(Math.round(pt.sx + 5), Math.round(sy - 8), 2, 2);
+        ctx.fillRect(Math.round(pt.sx + 5), Math.round(sy - 9), 2, 2);
       } else if (c.state === 'forage' || c.carry === 'grain') {
         ctx.fillStyle = '#facc15';
         ctx.fillRect(Math.round(pt.sx + 4), Math.round(sy - 3), 3, 5);
@@ -1142,17 +1315,107 @@ export class GameRenderer {
       const starving = ownerAlive && (st.factionFood[ownerId] ?? 0) <= 5;
       const label = !ownerAlive
         ? `${fac.name}(灭)`
-        : ownerId !== fac.id
-          ? `🏴${ownerInfo.name}`
-          : `${atWar ? '⚔' : starving ? '🌾' : ''}${ownerInfo.name}`;
-      const pt = this.engine.worldToScreen(center.x, center.y - 15);
-      const tw = Math.max(42, ctx.measureText(label).width + 8);
-      ctx.fillStyle = 'rgba(8,12,22,0.68)';
+        : st.rebelFaction === ownerId
+          ? `🏴叛军·${ownerInfo.name}`
+          : st.unifiedBy === ownerId && ownerId === fac.id
+            ? `👑帝国·${ownerInfo.name}`
+            : ownerId !== fac.id
+              ? `🚩${ownerInfo.name}`
+              : `${atWar ? '⚔' : starving ? '🌾' : ''}${ownerInfo.name}`;
+      const pt = this.engine.worldToScreen(center.x, center.y - 20);
+      const tw = Math.max(44, ctx.measureText(label).width + 8);
+      ctx.fillStyle = 'rgba(8,12,22,0.72)';
       ctx.fillRect(pt.sx - tw / 2, pt.sy - 9, tw, 12);
-      ctx.fillStyle = !ownerAlive ? '#64748b' : starving ? '#fb923c' : ownerInfo.color;
+      ctx.fillStyle = !ownerAlive ? '#64748b' : st.rebelFaction === ownerId ? '#fb7185' : starving ? '#fb923c' : ownerInfo.color;
       ctx.fillText(label, pt.sx, pt.sy);
     }
     ctx.textAlign = 'left';
+
+    // Crisp War Slash Arcs!
+    for (const sl of st.slashes) {
+      const pt = this.engine.worldToScreen(sl.x, sl.y);
+      const alpha = Math.max(0, sl.life / sl.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = sl.color;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(pt.sx, pt.sy, 9 + (1 - alpha) * 4, sl.angle - 0.9, sl.angle + 0.9);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Parabolic Arrows, Cannon Shots & Laser Beams!
+    for (const prj of st.projectiles) {
+      const p1 = this.engine.worldToScreen(prj.fromX, prj.fromY);
+      const p2 = this.engine.worldToScreen(prj.toX, prj.toY);
+      const px = p1.sx + (p2.sx - p1.sx) * prj.progress;
+      const py = p1.sy + (p2.sy - p1.sy) * prj.progress;
+      if (prj.kind === 'laser') {
+        ctx.save();
+        ctx.strokeStyle = prj.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p1.sx, p1.sy);
+        ctx.lineTo(p2.sx, p2.sy);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        const arcH = Math.sin(prj.progress * Math.PI) * 15;
+        ctx.fillStyle = prj.color;
+        ctx.fillRect(Math.round(px - 2), Math.round(py - arcH - 2), prj.kind === 'cannon' ? 4 : 3, prj.kind === 'cannon' ? 4 : 2);
+      }
+    }
+
+    // Sweeping Tsunami Tidal Waves!
+    for (const wave of st.tsunamis) {
+      const cxW = wave.originX + wave.dirX * wave.pos;
+      const cyW = wave.originY + wave.dirY * wave.pos;
+      const sc = this.engine.worldToScreen(cxW, cyW);
+      const ang = Math.atan2(wave.dirY, wave.dirX);
+      const lenPx = wave.width * scale;
+      ctx.save();
+      ctx.translate(sc.sx, sc.sy);
+      ctx.rotate(ang + Math.PI / 2);
+      const wg = ctx.createLinearGradient(0, -14, 0, 12);
+      wg.addColorStop(0, 'rgba(14,165,233,0)');
+      wg.addColorStop(0.55, 'rgba(56,189,248,0.82)');
+      wg.addColorStop(0.85, 'rgba(224,242,254,0.96)');
+      wg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = wg;
+      ctx.fillRect(-lenPx / 2, -14, lenPx, 26);
+      ctx.fillStyle = '#ffffff';
+      for (let fx = -lenPx / 2; fx < lenPx / 2; fx += 7) {
+        ctx.fillRect(Math.round(fx), Math.round(2 + Math.sin(t * 16 + fx) * 2), 4, 3);
+      }
+      ctx.restore();
+    }
+
+    // Contextual Law Edict God-Beam Descending Across the World!
+    if (st.decreeBeam) {
+      const ratio = st.decreeBeam.timer / st.decreeBeam.maxTimer;
+      const sweepX = cx - r + (1 - ratio) * r * 2;
+      ctx.save();
+      ctx.globalAlpha = Math.sin(ratio * Math.PI) * 0.65;
+      const bg = ctx.createLinearGradient(sweepX - 26, cy - r, sweepX + 26, cy - r);
+      bg.addColorStop(0, 'rgba(255,255,255,0)');
+      bg.addColorStop(0.5, st.decreeBeam.color);
+      bg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(sweepX - 26, cy - r, 52, r * 2);
+      ctx.globalAlpha = Math.min(1, ratio * 2);
+      ctx.fillStyle = 'rgba(8,12,22,0.86)';
+      ctx.fillRect(cx - 108, cy - 16, 216, 26);
+      ctx.strokeStyle = st.decreeBeam.color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx - 108, cy - 16, 216, 26);
+      ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.fillStyle = st.decreeBeam.color;
+      ctx.textAlign = 'center';
+      ctx.fillText(st.decreeBeam.title, cx, cy + 2);
+      ctx.restore();
+      ctx.textAlign = 'left';
+    }
 
     // Orbs
     for (const o of st.orbs) {
@@ -1191,10 +1454,10 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    if (this.engine.pointer.down && this.engine.pointer.insideDish && st.selectedDropper !== 'eraser') {
-      const aim = this.engine.worldToScreen(this.engine.pointer.aimWorldX, this.engine.pointer.aimWorldY);
-      if (!st.selectedDropper && !this.engine.pointer.dragCitizenId) {
-        const spotR = 40 * (1 + st.labUpgrades.lens * 0.18);
+    if (this.engine.pointer.down && st.selectedDropper !== 'eraser') {
+      const aim = this.engine.worldToScreen(this.engine.pointer.worldX, this.engine.pointer.worldY);
+      if (!st.selectedDropper && !this.engine.pointer.heldCitizenId) {
+        const spotR = 38 * (1 + st.labUpgrades.lens * 0.18);
         const sg = ctx.createRadialGradient(aim.sx, aim.sy, 4, aim.sx, aim.sy, spotR);
         sg.addColorStop(0, 'rgba(254,240,138,0.42)');
         sg.addColorStop(1, 'rgba(254,240,138,0)');
@@ -1378,8 +1641,8 @@ export class GameRenderer {
     ctx.fillStyle = selCfg ? '#fef08a' : '#7dd3fc';
     const modeStr = selCfg
       ? `${selCfg.shortName}：${selCfg.comboHint}`
-      : '✋ 空手：点吸光球 / 按住聚光 / 拖人跨族 / 点盲盒';
-    ctx.fillText(modeStr, 11, row1Y + 15, pillW - 8);
+      : '✋ 空手：点吸光球 / 拖英雄或物种跨区触发联动 / 点秘宝';
+    ctx.fillText(modeStr, 11, row1Y + 15, pillW - 14);
 
     this.zones.speedBtns = [];
     const labels: Array<{ mult: SpeedMultiplier; label: string }> = [
@@ -1409,7 +1672,7 @@ export class GameRenderer {
     this.zones.pageBtn = pageRect;
 
     const otherUnlocked = DROPPERS.some(
-      (d, idx) => Math.floor(idx / 6) !== st.dockPage && st.unlockedDroppers.includes(d.id),
+      (d, idx) => Math.floor(idx / 6) !== st.dockPage && this.engine.isDropperUnlocked(d.id),
     );
     this.drawPixelBox(
       ctx,
@@ -1420,14 +1683,14 @@ export class GameRenderer {
     ctx.font = 'bold 10px ui-monospace, monospace';
     ctx.fillStyle = otherUnlocked ? '#fde047' : '#cbd5e1';
     ctx.textAlign = 'center';
-    ctx.fillText(`滴管 ${st.dockPage + 1}/3 ▸`, pageRect.x + pageW / 2, pageRect.y + 13);
+    ctx.fillText(`神力 ${st.dockPage + 1}/3 ▸`, pageRect.x + pageW / 2, pageRect.y + 13);
     ctx.textAlign = 'left';
 
     ctx.font = '10px system-ui, sans-serif';
     ctx.fillStyle = st.rebellion.active ? '#fda4af' : '#94a3b8';
     ctx.fillText(st.chronicle, 8, row2Y + 11, w - pageW - 18);
 
-    // 6 Thumb-Friendly Dropper Slots across 3 Pages (18 Droppers Total; Page 1 ALL Unlocked!)
+    // 6 Thumb-Friendly Divine Tool Slots across 3 Pages (18 Tools Total)
     const slotY = y + 60;
     const slotH = 62;
     const padX = 6;
@@ -1440,13 +1703,12 @@ export class GameRenderer {
       const r: Rect = { x: padX + idx * (slotW + gap), y: slotY, width: slotW, height: slotH };
       this.zones.dropperSlots.push({ id: cfg.id, rect: r });
 
-      const unlocked = st.unlockedDroppers.includes(cfg.id);
+      const unlocked = this.engine.isDropperUnlocked(cfg.id);
       const selected = st.selectedDropper === cfg.id;
       const cd = st.dropperCooldowns[cfg.id];
       const tilted = st.tiltedDropperId === cfg.id;
       const liveCost = this.engine.getDropperCost(cfg.id);
       const affordable = st.faith >= liveCost;
-      const hasPipetteSample = cfg.id === 'pipette' && Boolean(st.pipetteSample);
 
       ctx.save();
       if (tilted) {
@@ -1455,16 +1717,14 @@ export class GameRenderer {
         ctx.translate(-(r.x + r.width / 2), -(r.y + r.height / 2));
       }
 
-      const bg = !unlocked ? '#121621' : selected ? '#16314f' : cfg.id === 'eraser' ? '#32142b' : hasPipetteSample ? '#113330' : '#1b2232';
+      const bg = !unlocked ? '#121621' : selected ? '#16314f' : cfg.id === 'eraser' ? '#32142b' : '#1b2232';
       const border = tilted
         ? '#fb7185'
         : selected
           ? '#38bdf8'
-          : hasPipetteSample
-            ? '#2dd4bf'
-            : cfg.id === 'eraser' && unlocked
-              ? '#ec4899'
-              : '#3d4860';
+          : cfg.id === 'eraser' && unlocked
+            ? '#ec4899'
+            : '#3d4860';
       this.drawPixelBox(ctx, r, bg, border);
 
       ctx.textAlign = 'center';
@@ -1474,15 +1734,15 @@ export class GameRenderer {
         ctx.fillText('?', r.x + r.width / 2, r.y + 28);
         ctx.font = '8px system-ui, sans-serif';
         ctx.fillStyle = '#64748b';
-        ctx.fillText(cfg.unlockEra ? `时代${cfg.unlockEra + 1}解` : '成就解', r.x + r.width / 2, r.y + 49);
+        ctx.fillText(cfg.unlockAchId ? '成就解' : `时代${(cfg.unlockEra ?? 1) + 1}`, r.x + r.width / 2, r.y + 49);
       } else {
         drawSprite(ctx, `drp_${cfg.id}`, DROPPER_SPRITES[cfg.id], r.x + r.width / 2, r.y + 19, 2.0, true);
         ctx.font = 'bold 9px system-ui, sans-serif';
         ctx.fillStyle = '#f8fafc';
-        ctx.fillText(hasPipetteSample ? '待注入' : cfg.shortName, r.x + r.width / 2, r.y + 41);
+        ctx.fillText(cfg.shortName, r.x + r.width / 2, r.y + 41);
         ctx.font = 'bold 9px ui-monospace, monospace';
-        ctx.fillStyle = hasPipetteSample ? '#5eead4' : affordable ? '#fde047' : '#f87171';
-        ctx.fillText(hasPipetteSample ? '免费滴' : `${liveCost}★`, r.x + r.width / 2, r.y + 54);
+        ctx.fillStyle = affordable ? '#fde047' : '#f87171';
+        ctx.fillText(`${liveCost}★`, r.x + r.width / 2, r.y + 54);
       }
 
       if (unlocked && cd > 0) {
@@ -1619,69 +1879,132 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
-    topHudY: number,
+    _topHudY: number,
     dishBarY: number,
     bottomDockY: number,
   ): void {
-    const step = this.engine.state.tutorialStep;
-    ctx.fillStyle = 'rgba(4,8,16,0.78)';
-    ctx.fillRect(0, 0, w, h);
+    const st = this.engine.state;
+    const step = st.tutorialStep;
+    const pulse = Math.sin(this.animTime * 7) * 0.5 + 0.5;
+    const interactive = step <= 3;
 
-    // Highlight box around the exact live UI element being taught
-    let hi: Rect = { x: 6, y: dishBarY + 24, width: w - 12, height: 40 };
-    let title = '1/4 · 看懂局势简报与阶段目标';
-    let body = '皿上方 2 行简报实时告诉你【当前阶段、具体小目标、🌾粮仓】和此刻皿里谁在种田/打仗/闹饥荒！点开还能看编年史与演化路线。';
-    let cardY = dishBarY + 78;
-
-    if (step === 2) {
-      hi = { x: 4, y: bottomDockY + 56, width: w - 8, height: 68 };
-      title = '2/4 · 生存救灾与滴管连锁';
-      body = '小人会自己耕田、盖房、繁衍，但也会爆发饥荒、山火、接触传染瘟疫和灭国战争！用第1页[甘霖]救饥荒灭火，[黑油+火花]爆熵，不管真的会全皿灭绝！';
-      cardY = bottomDockY - 196;
-    } else if (step === 3) {
-      hi = { x: 4, y: dishBarY, width: w - 8, height: 26 };
-      title = '3/4 · 多培养皿并行 + 不打断事件条';
-      body = '点[+新皿]可同时养最多 3 只不同地图培养皿并用[移液]跨皿杂交或投毒！突发事件改成顶部提醒条，想裁决再点开，绝不暴力打断操作。';
-      cardY = dishBarY + 58;
-    } else if (step === 4) {
-      hi = { x: w - 70, y: bottomDockY + 56, width: 64, height: 68 };
-      title = '4/4 · 手术橡皮擦 & 永久实验点数';
-      body = '【橡皮擦】平时能隔离瘟疫病源、切山火防火带并返还★，终局直接划掉红飞碟反杀！过时代、抗灾或结算都会赚永久🧪点数，点[升级→永久基因]越养越强！';
-      cardY = bottomDockY - 198;
+    // Only dim full screen on Steps 4-5; Steps 1-3 are live hands-on so the player taps buttons & land!
+    if (!interactive) {
+      ctx.fillStyle = 'rgba(4,8,16,0.74)';
+      ctx.fillRect(0, 0, w, h);
     }
 
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(hi.x, hi.y, hi.width, hi.height);
+    const slotW = Math.floor((w - 12 - 20) / 6);
+    const slotY = bottomDockY + 60;
+    let title = '';
+    let body = '';
+    let cardY = dishBarY + 68;
+    let hi: Rect | null = null;
 
-    const mw = Math.min(w - 24, 344);
-    const mh = 166;
+    if (step === 1) {
+      const picked = st.selectedDropper === 'seed_life';
+      title = '1/5 · 动手试一试：播撒生灵';
+      body = picked
+        ? '已选中【生灵】！现在点一下下方任意陆地，为部落播下第一批先民吧！'
+        : '欢迎来到创世世界！先点下方第 1 格【🌱 生灵】，再点大陆播撒你的子民。';
+      hi = picked ? null : { x: 4, y: slotY - 2, width: slotW + 4, height: 66 };
+      if (picked) {
+        const pt = this.engine.worldToScreen(
+          this.engine.terrain.factionCenters.alpha.x,
+          this.engine.terrain.factionCenters.alpha.y,
+        );
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy, 18 + pulse * 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(15,23,42,0.88)';
+        ctx.fillRect(pt.sx - 64, pt.sy + 22, 128, 18);
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center';
+        ctx.fillText('👆 点圆圈播撒生灵！', pt.sx, pt.sy + 35);
+        ctx.textAlign = 'left';
+      }
+    } else if (step === 2) {
+      const picked = st.selectedDropper === 'rain_grain';
+      title = '2/5 · 动手试一试：降下甘霖';
+      body = picked
+        ? '已选中【甘霖】！点一下部落附近的陆地，立刻开垦良田、涨粮防饥荒！'
+        : '做得好！人口多了会缺粮抢地——请点第 2 格【🌧 甘霖】，再点陆地滋养农田。';
+      hi = picked ? null : { x: 4 + (slotW + 4), y: slotY - 2, width: slotW + 4, height: 66 };
+      if (picked) {
+        const pt = this.engine.worldToScreen(
+          this.engine.terrain.factionCenters.alpha.x + 12,
+          this.engine.terrain.factionCenters.alpha.y + 8,
+        );
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy, 18 + pulse * 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(15,23,42,0.88)';
+        ctx.fillRect(pt.sx - 64, pt.sy + 22, 128, 18);
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        ctx.fillStyle = '#bae6fd';
+        ctx.textAlign = 'center';
+        ctx.fillText('👆 点圆圈降甘霖开田！', pt.sx, pt.sy + 35);
+        ctx.textAlign = 'left';
+      }
+    } else if (step === 3) {
+      title = '3/5 · 上帝之手：空手吸球与拖拽';
+      body = '再点已选神力即可切回【✋ 空手】！现在点吸一颗闪亮光球，或按住把一名小人拖去邻族看看！';
+      cardY = dishBarY + 68;
+    } else if (step === 4) {
+      hi = { x: 6, y: dishBarY + 24, width: w - 12, height: 40 };
+      title = '4/5 · 看懂局势、外交与情境法则';
+      body = '上方两行简报会实时播报战争、同盟、哀悼、饥荒与奇遇！弹出【诏令】时会按当前地图与危机量身定制，选中立见奇效！';
+      cardY = dishBarY + 80;
+    } else {
+      hi = { x: 4, y: slotY - 2, width: w - 8, height: 66 };
+      title = '5/5 · 物种联动、地形灾变与多结局';
+      body = '切页还有【铸铁/号角/英雄/造陆/震浪(地震海啸改地形)】！把英雄/义体/孢子/雪民拖去不同地区会触发隐藏剧情；和战一统各有专属结局！';
+      cardY = bottomDockY - 178;
+    }
+
+    if (hi) {
+      ctx.strokeStyle = pulse > 0.5 ? '#fde047' : '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(hi.x, hi.y, hi.width, hi.height);
+    }
+
+    const mw = Math.min(w - 20, 348);
+    const mh = interactive ? 124 : 162;
     const mx = Math.floor((w - mw) / 2);
-    const my = Math.max(86, Math.min(h - mh - 20, cardY));
+    const my = Math.max(82, Math.min(h - mh - 140, cardY));
 
-    this.drawPixelBox(ctx, { x: mx, y: my, width: mw, height: mh }, '#131c2e', '#fde047');
-    ctx.font = 'bold 13px system-ui, sans-serif';
+    this.drawPixelBox(ctx, { x: mx, y: my, width: mw, height: mh }, 'rgba(15,23,42,0.95)', '#fde047');
+    ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.fillStyle = '#fde047';
-    ctx.fillText(`🧪 新手引导 · ${title}`, mx + 14, my + 26);
+    ctx.fillText(`✨ 创世引导 · ${title}`, mx + 12, my + 22, mw - 24);
 
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = '10.5px system-ui, sans-serif';
     ctx.fillStyle = '#e2e8f0';
-    this.drawWrappedTextLeft(ctx, body, mx + 14, my + 48, mw - 28, 17, 4);
+    this.drawWrappedTextLeft(ctx, body, mx + 12, my + 40, mw - 24, 15, interactive ? 3 : 4);
 
-    const skipR: Rect = { x: mx + 14, y: my + mh - 40, width: 88, height: 28 };
-    const nextR: Rect = { x: mx + mw - 134, y: my + mh - 40, width: 120, height: 28 };
+    const skipR: Rect = { x: mx + 12, y: my + mh - 36, width: 82, height: 30 };
+    const nextR: Rect = { x: mx + mw - 148, y: my + mh - 36, width: 136, height: 30 };
     this.zones.tutSkipBtn = skipR;
     this.zones.tutNextBtn = nextR;
 
     this.drawPixelBox(ctx, skipR, '#1b2232', '#64748b');
     ctx.textAlign = 'center';
-    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.font = 'bold 10.5px system-ui, sans-serif';
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText('跳过引导', skipR.x + skipR.width / 2, skipR.y + 18);
+    ctx.fillText('跳过引导', skipR.x + skipR.width / 2, skipR.y + 19);
 
-    this.drawPixelBox(ctx, nextR, '#163554', '#38bdf8');
+    this.drawPixelBox(ctx, nextR, step === 5 ? '#163a2a' : '#163554', step === 5 ? '#4ade80' : '#38bdf8');
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(step < 4 ? '下一步 ▸' : '开始实验！', nextR.x + nextR.width / 2, nextR.y + 18);
+    ctx.fillText(
+      step <= 3 ? '我懂了，下一步 ▸' : step === 4 ? '下一步 ▸' : '领+30★开始创世！',
+      nextR.x + nextR.width / 2,
+      nextR.y + 19,
+    );
     ctx.textAlign = 'left';
   }
 
@@ -1697,7 +2020,7 @@ export class GameRenderer {
 
     ctx.font = 'bold 13px system-ui, sans-serif';
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText('📖 玩法速查 & 7大化学连锁反应图鉴', mx + 12, my + 24, mw - 54);
+    ctx.fillText('📖 上帝之手攻略 & 7大物种拖拽/神力联动', mx + 12, my + 24, mw - 54);
 
     const closeR: Rect = { x: mx + mw - 36, y: my + 8, width: 26, height: 24 };
     this.zones.guideCloseBtn = closeR;
@@ -1710,9 +2033,9 @@ export class GameRenderer {
 
     ctx.font = '10px system-ui, sans-serif';
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText('• 饥荒/山火/瘟疫/灭国战会真实团灭！用[甘霖]/[擦除]/[噬菌]救灾', mx + 12, my + 46, mw - 24);
-    ctx.fillText('• 点顶部 2 行简报可展开【文明编年史 + 阶段目标 + 演化路线】', mx + 12, my + 62, mw - 24);
-    ctx.fillText('• 过时代/抗灾/结局赚永久 🧪 实验点数，点[升级→永久基因]强化', mx + 12, my + 78, mw - 24);
+    ctx.fillText('• 文明会自然从【石器→铁器→蒸汽→机械】演进，挖黄金/石油可改写命运', mx + 12, my + 46, mw - 24);
+    ctx.fillText('• 人口超载会引爆抢地大战；统一后若民怨过高将爆发黑红叛军裂土起义！', mx + 12, my + 62, mw - 24);
+    ctx.fillText('• 点顶部 2 行简报看【编年史/同盟/路线】；结算赚 ✨ 遗珍点在[圣坛]永久强化', mx + 12, my + 78, mw - 24);
 
     let ry = my + 94;
     const rowH = Math.floor((mh - 148) / COMBO_RECIPES.length);
@@ -1734,7 +2057,7 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.font = 'bold 11px system-ui, sans-serif';
     ctx.fillStyle = '#fde047';
-    ctx.fillText('🔄 重新播放 4 步交互新手教程', w / 2, repR.y + 18);
+    ctx.fillText('🔄 重新体验 5 步手把手新手引导', w / 2, repR.y + 18);
     ctx.textAlign = 'left';
   }
 
@@ -1828,20 +2151,20 @@ export class GameRenderer {
     const st = this.engine.state;
     const choices = st.pendingLawChoices;
     const mw = Math.min(w - 14, 376);
-    const mh = 208;
+    const mh = 248;
     const mx = Math.floor((w - mw) / 2);
-    const my = bottomDockY - mh - 10;
+    const my = bottomDockY - mh - 8;
 
-    this.drawPixelBox(ctx, { x: mx, y: my, width: mw, height: mh }, 'rgba(11,16,28,0.96)', '#38bdf8');
+    this.drawPixelBox(ctx, { x: mx, y: my, width: mw, height: mh }, 'rgba(11,16,28,0.97)', '#fde047');
     ctx.textAlign = 'center';
     ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.fillStyle = '#fde047';
-    ctx.fillText('⚡ 文明跃迁 · 选 1 条永久生效的本局法则', w / 2, my + 22);
+    ctx.fillText('📜 情境文明诏令 · 按当前地图与局势量身拟定', w / 2, my + 20);
 
-    const gap = 7;
+    const gap = 6;
     const cw = Math.floor((mw - 20 - gap * 2) / 3);
-    const ch = 132;
-    const cy = my + 32;
+    const ch = 174;
+    const cy = my + 30;
 
     this.zones.lawCards = [];
     choices.forEach((lawId, idx) => {
@@ -1849,23 +2172,41 @@ export class GameRenderer {
       const r: Rect = { x: mx + 10 + idx * (cw + gap), y: cy, width: cw, height: ch };
       this.zones.lawCards.push({ id: lawId, rect: r });
       this.drawPixelBox(ctx, r, '#182133', cfg.color);
-      ctx.font = 'bold 11px system-ui, sans-serif';
+
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(r.x + 4, r.y + 4, cw - 8, 14);
+      ctx.font = 'bold 8px system-ui, sans-serif';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(cfg.tag, r.x + cw / 2, r.y + 14, cw - 10);
+
+      ctx.font = 'bold 10.5px system-ui, sans-serif';
       ctx.fillStyle = cfg.color;
-      ctx.fillText(cfg.name, r.x + cw / 2, r.y + 20, cw - 8);
-      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText(cfg.name, r.x + cw / 2, r.y + 32, cw - 8);
+
+      ctx.font = '9px system-ui, sans-serif';
       ctx.fillStyle = '#e2e8f0';
-      this.drawWrappedText(ctx, cfg.desc, r.x + cw / 2, r.y + 37, cw - 12, 14, 6);
+      this.drawWrappedText(ctx, cfg.desc, r.x + cw / 2, r.y + 47, cw - 12, 13, 4);
+
+      // Immediate tangible dish feedback highlight!
+      ctx.fillStyle = 'rgba(253,224,71,0.12)';
+      ctx.fillRect(r.x + 5, r.y + 108, cw - 10, 58);
+      ctx.font = 'bold 8.5px system-ui, sans-serif';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('⚡ 立刻生效', r.x + cw / 2, r.y + 120);
+      ctx.font = '8.5px system-ui, sans-serif';
+      ctx.fillStyle = '#fef08a';
+      this.drawWrappedText(ctx, cfg.immediateEffect, r.x + cw / 2, r.y + 133, cw - 14, 12, 3);
     });
 
     const rerollCost = this.engine.getLawRerollCost();
     const canReroll = st.faith >= rerollCost;
-    const rrW = 164;
+    const rrW = 168;
     const rrRect: Rect = { x: Math.floor(w / 2 - rrW / 2), y: cy + ch + 8, width: rrW, height: 26 };
     this.zones.lawRerollBtn = rrRect;
     this.drawPixelBox(ctx, rrRect, canReroll ? '#1b293d' : '#141720', canReroll ? '#fde047' : '#475569');
     ctx.font = 'bold 10px system-ui, sans-serif';
     ctx.fillStyle = canReroll ? '#fde047' : '#64748b';
-    ctx.fillText(`🎲 换一批法则 (-${rerollCost}★)`, w / 2, rrRect.y + 17);
+    ctx.fillText(`🎲 重拟一批诏令 (-${rerollCost}★)`, w / 2, rrRect.y + 17);
     ctx.textAlign = 'left';
   }
 
@@ -1884,7 +2225,7 @@ export class GameRenderer {
     ctx.font = 'bold 13px system-ui, sans-serif';
     ctx.fillStyle = isMeta ? '#e879f9' : '#4ade80';
     ctx.fillText(
-      isMeta ? `🧬 永久基因研究树 · 🧪${fmtNum(st.labPoints)}` : `🔬 本局实验室强化 · ★${fmtNum(st.faith)}`,
+      isMeta ? `✨ 永久创世遗珍 · ✨${fmtNum(st.labPoints)}` : `🏛 神迹圣坛加护 · ★${fmtNum(st.faith)}`,
       mx + 12,
       my + 24,
       mw - 58,
@@ -1910,19 +2251,19 @@ export class GameRenderer {
     this.drawPixelBox(ctx, runTabR, !isMeta ? '#1c3027' : '#131722', !isMeta ? '#4ade80' : '#334155');
     ctx.font = 'bold 10px system-ui, sans-serif';
     ctx.fillStyle = !isMeta ? '#86efac' : '#94a3b8';
-    ctx.fillText(`本局强化 (★${fmtNum(st.faith)})`, runTabR.x + tabW / 2, runTabR.y + 16);
+    ctx.fillText(`本局圣坛 (★${fmtNum(st.faith)})`, runTabR.x + tabW / 2, runTabR.y + 16);
 
     this.drawPixelBox(ctx, metaTabR, isMeta ? '#2a1a3d' : '#131722', isMeta ? '#c084fc' : '#334155');
     ctx.fillStyle = isMeta ? '#e879f9' : '#94a3b8';
-    ctx.fillText(`永久基因 (🧪${fmtNum(st.labPoints)})`, metaTabR.x + tabW / 2, metaTabR.y + 16);
+    ctx.fillText(`永久遗珍 (✨${fmtNum(st.labPoints)})`, metaTabR.x + tabW / 2, metaTabR.y + 16);
     ctx.textAlign = 'left';
 
     ctx.font = '9.5px system-ui, sans-serif';
     ctx.fillStyle = '#94a3b8';
     ctx.fillText(
       isMeta
-        ? '跨局永久保留！过时代、抗灾或结局(含灭绝)均给 🧪 实验点数。'
-        : '本局对所有打开的培养皿生效；催熟液可直接把 ★ 转为 ◈。',
+        ? '跨局永久继承！跨越纪元、挺过灾劫或达成结局均会赐予 ✨ 遗珍点。'
+        : '本局对所有世界生效；启蒙圣光可直接将 ★ 化为 ◈ 声望与科技演进。',
       mx + 12,
       tabY + 38,
       mw - 24,
@@ -2004,7 +2345,7 @@ export class GameRenderer {
         ctx.textAlign = 'center';
         ctx.font = 'bold 10px ui-monospace, monospace';
         ctx.fillStyle = maxed ? '#64748b' : canBuy ? '#f0abfc' : '#f87171';
-        ctx.fillText(maxed ? '永久满级' : `永久解锁 · ${cost}🧪`, btnR.x + btnR.width / 2, btnR.y + 14);
+        ctx.fillText(maxed ? '永久满级' : `永久强化 · ${cost}✨`, btnR.x + btnR.width / 2, btnR.y + 14);
         ctx.textAlign = 'left';
       });
 
@@ -2014,7 +2355,7 @@ export class GameRenderer {
         this.drawPixelBox(ctx, { x: mx + 10, y: hy, width: mw - 20, height: 44 }, '#121826', '#facc15');
         ctx.font = 'bold 9.5px system-ui, sans-serif';
         ctx.fillStyle = '#fde047';
-        ctx.fillText(`👑 传奇小人名人堂（最近记载 ${st.hallOfFame.length} 位）`, mx + 18, hy + 15);
+        ctx.fillText(`👑 创世英杰名人堂（最近记载 ${st.hallOfFame.length} 位）`, mx + 18, hy + 15);
         const top2 = st.hallOfFame
           .slice(0, 2)
           .map((h) => `${h.factionName}·${h.title}${h.name}(第${h.year}年)`)
@@ -2041,7 +2382,7 @@ export class GameRenderer {
     ctx.font = 'bold 13px system-ui, sans-serif';
     ctx.fillStyle = isNewDish ? '#4ade80' : '#38bdf8';
     ctx.fillText(
-      isNewDish ? `🧪 选择新培养皿地形（开启第 ${st.dishes.length + 1} 号皿）` : `🗺 切换培养皿地图 (${st.mapsPlayed.length}/${MAPS.length})`,
+      isNewDish ? `🌍 开辟第 ${st.dishes.length + 1} 座并行世界` : `🗺 切换创世地形 (${st.mapsPlayed.length}/${MAPS.length})`,
       mx + 12,
       my + 24,
       mw - 54,
@@ -2059,7 +2400,7 @@ export class GameRenderer {
     ctx.font = '10px system-ui, sans-serif';
     ctx.fillStyle = '#94a3b8';
     ctx.fillText(
-      isNewDish ? '多只培养皿同时运转！可搭配【移液管】跨皿杂交爆出巨额产熵。' : '6种地形拓扑与群族各不相同；换皿保留所有永久成就与滴管。',
+      isNewDish ? '多座微缩世界同步演进！后续版本还将开启跨世界远征军与输粮。' : '6 种地貌与部落格局各不相同；每次开新局默认随机，亦可在此自选。',
       mx + 12,
       my + 42,
       mw - 24,
@@ -2099,7 +2440,7 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.font = 'bold 11px system-ui, sans-serif';
     ctx.fillStyle = '#fde047';
-    ctx.fillText(isNewDish ? '🎲 随机开启一只新地图培养皿' : '🎲 随机换一张地图重开', w / 2, rndRect.y + 18);
+    ctx.fillText(isNewDish ? '🎲 随机开辟一座新世界' : '🎲 随机抽取新地形重开', w / 2, rndRect.y + 18);
     ctx.textAlign = 'left';
   }
 
@@ -2116,7 +2457,7 @@ export class GameRenderer {
 
     ctx.font = 'bold 13px system-ui, sans-serif';
     ctx.fillStyle = '#ffff55';
-    ctx.fillText(`🏆 永久成就 (${st.unlockedAchievements.length}/${ACHIEVEMENTS.length}) · 标本 (${st.endingsSeen.length}/${ENDING_LIST.length})`, mx + 12, my + 24, mw - 58);
+    ctx.fillText(`🏆 创世成就 (${st.unlockedAchievements.length}/${ACHIEVEMENTS.length}) · 史诗结局 (${st.endingsSeen.length}/${ENDING_LIST.length})`, mx + 12, my + 24, mw - 58);
 
     const closeRect: Rect = { x: mx + mw - 36, y: my + 8, width: 26, height: 24 };
     this.zones.achCloseBtn = closeRect;
@@ -2127,11 +2468,11 @@ export class GameRenderer {
     ctx.fillText('×', closeRect.x + 13, closeRect.y + 17);
 
     const tabs: Array<{ key: ModalTab; label: string; color: string }> = [
-      { key: 'evolve', label: '演化', color: '#4ade80' },
-      { key: 'rivalry', label: '挑事', color: '#fbbf24' },
-      { key: 'mutate', label: '变异', color: '#38bdf8' },
-      { key: 'rebel', label: '反噬', color: '#e879f9' },
-      { key: 'specimens', label: '标本', color: '#fb7185' },
+      { key: 'evolve', label: '演进', color: '#4ade80' },
+      { key: 'rivalry', label: '争霸', color: '#fbbf24' },
+      { key: 'mutate', label: '奇变', color: '#38bdf8' },
+      { key: 'rebel', label: '史诗', color: '#e879f9' },
+      { key: 'specimens', label: '结局', color: '#fb7185' },
     ];
     const tabY = my + 36;
     const tabW = Math.floor((mw - 36) / 5);
@@ -2164,14 +2505,14 @@ export class GameRenderer {
         this.drawPixelBox(ctx, { x: rx, y: ry, width: colW, height: rowH }, seen ? '#1e2636' : '#13151c', seen ? end.color : '#333a48');
         ctx.font = 'bold 10px system-ui, sans-serif';
         ctx.fillStyle = seen ? end.color : '#64748b';
-        ctx.fillText(seen ? end.title.replace('结局：', '') : `标本 #${i + 1} ???`, rx + 8, ry + 15, colW - 14);
+        ctx.fillText(seen ? end.title.replace('结局：', '') : `史诗结局 #${i + 1} ???`, rx + 8, ry + 15, colW - 14);
         ctx.font = '8.5px system-ui, sans-serif';
         ctx.fillStyle = seen ? '#cbd5e1' : '#64748b';
         this.drawWrappedTextLeft(ctx, seen ? end.tag : end.hint, rx + 8, ry + 28, colW - 14, 11.5, 3);
       });
     } else {
       const list = ACHIEVEMENTS.filter((a) => a.branch === this.activeModalTab);
-      const itemH = Math.floor((bodyH - (list.length - 1) * 4) / list.length);
+      const itemH = Math.min(54, Math.floor((bodyH - (list.length - 1) * 4) / list.length));
       list.forEach((ach, idx) => {
         const iy = bodyTop + idx * (itemH + 4);
         const unlocked = st.unlockedAchievements.includes(ach.id);
@@ -2201,7 +2542,7 @@ export class GameRenderer {
 
     ctx.font = '10px ui-monospace, monospace';
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(`第 ${st.totalRuns} 皿 · 地图 ${st.mapsPlayed.length}/${MAPS.length} · 永久保存`, mx + 12, my + mh - 14);
+    ctx.fillText(`第 ${st.totalRuns + 1} 世 · 已历世界 ${st.mapsPlayed.length}/${MAPS.length} · 永久保存`, mx + 12, my + mh - 14);
 
     const resetW = st.confirmResetMeta ? 116 : 84;
     const resetRect: Rect = { x: mx + mw - resetW - 10, y: my + mh - 28, width: resetW, height: 22 };
@@ -2230,7 +2571,7 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.font = 'bold 11px ui-monospace, monospace';
     ctx.fillStyle = cfg.color;
-    ctx.fillText(`SPECIMEN #0${st.totalRuns} · ${mapCfg.shortName} · ${cfg.tag}`, w / 2, my + 26);
+    ctx.fillText(`CHRONICLE #0${st.totalRuns + 1} · ${mapCfg.shortName} · ${cfg.tag}`, w / 2, my + 26);
     ctx.font = 'bold 18px system-ui, sans-serif';
     ctx.fillStyle = '#ffffff';
     ctx.fillText(cfg.title, w / 2, my + 56);
@@ -2240,23 +2581,23 @@ export class GameRenderer {
 
     ctx.font = '11px ui-monospace, monospace';
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(`历时 ${st.year} 年 · 渡过灾害 ${st.disastersSurvived}次 · 连锁 ${st.stats.combosTriggered}次`, w / 2, my + 150);
+    ctx.fillText(`历时 ${st.year} 年 · 同盟 ${st.stats.alliancesFormed}次 · 战事 ${st.stats.warsFought}场`, w / 2, my + 150);
     ctx.fillStyle = '#e879f9';
     ctx.font = 'bold 13px ui-monospace, monospace';
-    ctx.fillText(`🧬 本局收获 +${st.lastRunLabPointsEarned} 🧪 实验点数（现有 ${st.labPoints}🧪）`, w / 2, my + 176);
+    ctx.fillText(`✨ 本局收获 +${st.lastRunLabPointsEarned} ✨ 创世遗珍（现有 ${st.labPoints}✨）`, w / 2, my + 176);
     ctx.fillStyle = '#fde047';
     ctx.font = '11px ui-monospace, monospace';
-    ctx.fillText(`标本 ${st.endingsSeen.length}/${ENDING_LIST.length} · 成就 ${st.unlockedAchievements.length}/${ACHIEVEMENTS.length}`, w / 2, my + 198);
+    ctx.fillText(`结局 ${st.endingsSeen.length}/${ENDING_LIST.length} · 成就 ${st.unlockedAchievements.length}/${ACHIEVEMENTS.length}`, w / 2, my + 198);
     ctx.fillStyle = '#4ade80';
     ctx.font = '10px system-ui, sans-serif';
-    ctx.fillText('✓ 永久实验点数、成就、滴管与名人堂均已保存', w / 2, my + 220);
+    ctx.fillText('✓ 永久遗珍、成就、神力与英杰名人堂均已保存', w / 2, my + 220);
 
     const metaBtn: Rect = { x: mx + 12, y: my + 236, width: mw - 24, height: 38 };
     this.zones.endingMetaLabBtn = metaBtn;
     this.drawPixelBox(ctx, metaBtn, '#2e1647', '#c084fc');
     ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.fillStyle = '#f0abfc';
-    ctx.fillText(`🧬 花费 ${st.labPoints}🧪 升级永久基因再开`, w / 2, metaBtn.y + 24);
+    ctx.fillText(`✨ 花费 ${st.labPoints}✨ 强化永久遗珍再创世`, w / 2, metaBtn.y + 24);
 
     const btnW = Math.floor((mw - 34) / 2);
     const btn1: Rect = { x: mx + 12, y: my + 284, width: btnW, height: 42 };
@@ -2267,11 +2608,11 @@ export class GameRenderer {
     this.drawPixelBox(ctx, btn1, '#163554', '#38bdf8');
     ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('🔄 同图再开', btn1.x + btnW / 2, btn1.y + 26);
+    ctx.fillText('🎲 随机新世', btn1.x + btnW / 2, btn1.y + 26);
 
     this.drawPixelBox(ctx, btn2, '#1f2b3d', '#fde047');
     ctx.fillStyle = '#fde047';
-    ctx.fillText('🗺 换张地图', btn2.x + btnW / 2, btn2.y + 26);
+    ctx.fillText('🗺 自选地图', btn2.x + btnW / 2, btn2.y + 26);
     ctx.textAlign = 'left';
   }
 
@@ -2314,9 +2655,10 @@ export class GameRenderer {
     let line = '';
     let curY = y;
     let lines = 0;
+    const isTrailPunct = (ch: string): boolean => ch === '。' || ch === '！' || ch === '，' || ch === '；';
     for (const ch of text) {
       const test = line + ch;
-      if (ctx.measureText(test).width > maxW && line.length > 0) {
+      if (ctx.measureText(test).width > maxW && line.length > 0 && !isTrailPunct(ch)) {
         ctx.fillText(line, cx, curY);
         lines += 1;
         if (lines >= maxLines) return;
@@ -2333,9 +2675,10 @@ export class GameRenderer {
     let line = '';
     let curY = y;
     let lines = 0;
+    const isTrailPunct = (ch: string): boolean => ch === '。' || ch === '！' || ch === '，' || ch === '；';
     for (const ch of text) {
       const test = line + ch;
-      if (ctx.measureText(test).width > maxW && line.length > 0) {
+      if (ctx.measureText(test).width > maxW && line.length > 0 && !isTrailPunct(ch)) {
         ctx.fillText(line, x, curY);
         lines += 1;
         if (lines >= maxLines) return;

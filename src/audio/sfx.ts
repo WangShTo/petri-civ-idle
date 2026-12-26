@@ -134,6 +134,12 @@ export class SfxManager {
     this.tone(1568, 0.13, { type: 'triangle', gain: 0.036, delay: 0.045 });
   }
 
+  playCombo(): void {
+    this.tone(523, 0.08, { type: 'triangle', gain: 0.045 });
+    this.tone(659, 0.09, { type: 'triangle', gain: 0.045, delay: 0.055 });
+    this.tone(1046, 0.18, { type: 'triangle', gain: 0.05, delay: 0.11 });
+  }
+
   playAchievement(isChallenge: boolean): void {
     if (isChallenge) {
       this.tone(330, 0.12, { type: 'square', gain: 0.045 });

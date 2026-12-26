@@ -462,67 +462,70 @@ export const EXTRA_SPRITES = {
 };
 
 export const DROPPER_SPRITES: Record<DropperId, PixelSprite> = {
-  spark: {
-    rows: ['...y....', '..oYo...', '.rOYYr..', '.rOOOr..', '..rOr...', '..bbb...', '.bBBBb..'],
-    palette: { y: '#fef9c3', Y: '#fde047', o: '#fb923c', O: '#f97316', r: '#dc2626', b: '#78350f', B: '#b45309' },
-  },
-  oil: {
-    rows: ['..gggg..', '...gg...', '.gggggg.', 'gkkppkkg', 'gkkkkkkg', 'gkkppkkg', '.gggggg.'],
-    palette: { g: '#94a3b8', k: '#0f172a', p: '#a855f7' },
-  },
-  totem: BUILDING_SPRITES.totem,
-  bolt: {
-    rows: ['....yy..', '...yYy..', '..yYy...', '.yYYYYy.', '...yYy..', '..yYy...', '.yy.....'],
-    palette: { y: '#38bdf8', Y: '#fef08a' },
-  },
-  bridge: {
-    rows: ['........', 'y......y', 'bbbbbbbb', 'BbbBBbbB', 'bbbbbbbb', 'b......b', 'b......b'],
-    palette: { y: '#fde047', b: '#78350f', B: '#d97706' },
-  },
-  ghost_furnace: CITIZEN_SPRITES.ghost,
-  pie: {
-    rows: ['..oooo..', '.oYYYYo.', 'oYooooYo', 'oYyyyyYo', '.oYYYYo.', '..oooo..'],
-    palette: { o: '#b45309', Y: '#fde047', y: '#fb923c' },
-  },
-  overdrive: {
-    rows: ['...rr...', '..rRRr..', '.rRyyRr.', 'rRyyyyRr', '.rRyyRr.', '..rrrr..'],
-    palette: { r: '#be123c', R: '#fb7185', y: '#fef08a' },
-  },
-  chill: {
-    rows: ['...cc...', '.c.cC.c.', '..cCCc..', 'ccCWWCcc', '..cCCc..', '.c.cC.c.', '...cc...'],
-    palette: { c: '#0284c7', C: '#67e8f9', W: '#ecfeff' },
-  },
-  mutagen: {
-    rows: ['..pppp..', '...pp...', '.pggggp.', 'pgGGGGgp', 'pgGppGgp', 'pgGGGGgp', '.pppppp.'],
-    palette: { p: '#a855f7', g: '#15803d', G: '#4ade80' },
+  seed_life: {
+    rows: ['...gg...', '..gGGg..', '..gGGg..', '...ss...', '..ssss..', '..tttt..', '..b..b..'],
+    palette: { g: '#15803d', G: '#86efac', s: '#fde68a', t: '#4ade80', b: '#78350f' },
   },
   rain_grain: {
     rows: ['..cccc..', '.cCCCCc.', 'cCCCCCCc', '.cccccc.', '.b..y.b.', 'b..yY..b', '...y....'],
     palette: { c: '#0284c7', C: '#7dd3fc', b: '#38bdf8', y: '#eab308', Y: '#fef08a' },
   },
-  cyber_patch: {
-    rows: ['..c..c..', '.dddddd.', 'cdMccMdc', 'cdMppMdc', 'cdMccMdc', '.dddddd.', '..c..c..'],
-    palette: { c: '#38bdf8', d: '#1e1b4b', M: '#64748b', p: '#ec4899' },
+  heat_flame: {
+    rows: ['...y....', '..oYo...', '.rOYYr..', '.rOOOr..', '..rOr...', '..ooo...', '.rOOOr..'],
+    palette: { y: '#fef9c3', Y: '#fde047', o: '#fb923c', O: '#f97316', r: '#dc2626' },
   },
-  meteor: {
-    rows: ['....yy..', '...oYo..', '..roYor.', '.ddrood.', 'ddMMddd.', '.ddddd..'],
-    palette: { y: '#fef08a', Y: '#ffffff', o: '#f97316', r: '#dc2626', d: '#475569', M: '#94a3b8' },
+  chill: {
+    rows: ['...cc...', '.c.cC.c.', '..cCCc..', 'ccCWWCcc', '..cCCc..', '.c.cC.c.', '...cc...'],
+    palette: { c: '#0284c7', C: '#67e8f9', W: '#ecfeff' },
   },
-  rumor: {
-    rows: ['.rrrrrr.', 'rRRRRRRr', 'rRwwRwRr', 'rRwRwwRr', 'rRRRRRRr', '..rr....', '.r......'],
-    palette: { r: '#9f1239', R: '#fb7185', w: '#fff1f2' },
+  olive_pact: {
+    rows: ['....gg..', '...gGGg.', '..gg.gG.', '.gGGb...', 'gGGb....', '..b.....', '.b......'],
+    palette: { g: '#4d7c0f', G: '#a3e635', b: '#d9f99d' },
   },
   eraser: {
     rows: ['...pppp.', '..pPPPPp', '.pPPbbPp', 'pPPbbbbp', 'pPbbbbp.', '.pppppp.'],
     palette: { p: '#ec4899', P: '#f9a8d4', b: '#e2e8f0' },
   },
-  pipette: {
-    rows: ['....cc..', '...cCCc.', '..cC..c.', '.wWWw...', 'wWccWw..', '.wccw...', '..ww....'],
-    palette: { c: '#0d9488', C: '#5eead4', w: '#cbd5e1', W: '#f8fafc' },
+  forge_tech: {
+    rows: ['..mmmm..', '.mMMMMm.', 'mMMwwMMm', '..dddd..', '...dd...', '..dddd..', '.ddmmdd.'],
+    palette: { m: '#64748b', M: '#cbd5e1', w: '#f8fafc', d: '#334155' },
+  },
+  war_horn: {
+    rows: ['.....rr.', '....rRRr', '...yYrRr', '..yYYrr.', '.yYYy...', 'yYy.....', 'yy......'],
+    palette: { r: '#b91c1c', R: '#ef4444', y: '#ca8a04', Y: '#fde047' },
+  },
+  hero_bless: {
+    rows: ['.y..y..y', '.yY.Y.Yy', '.yYYYYYy', '.yYrYrYy', '.yYYYYYy', '..yyyyy.', '........'],
+    palette: { y: '#ca8a04', Y: '#fef08a', r: '#ef4444' },
+  },
+  bolt: {
+    rows: ['....yy..', '...yYy..', '..yYy...', '.yYYYYy.', '...yYy..', '..yYy...', '.yy.....'],
+    palette: { y: '#38bdf8', Y: '#fef08a' },
+  },
+  bridge: {
+    rows: ['........', '...gg...', '..gGGg..', '.bBBBBb.', 'bBBggBBb', 'bbbbbbbb', 'cccccccc'],
+    palette: { g: '#15803d', G: '#4ade80', b: '#78350f', B: '#d97706', c: '#38bdf8' },
+  },
+  quake_wave: {
+    rows: ['..r..c..', '.rR.cCc.', 'rRkcCCCc', '.rkcCCc.', '..k..c..', '.k.cc...', 'k.......'],
+    palette: { r: '#dc2626', R: '#f97316', k: '#fef08a', c: '#0284c7', C: '#7dd3fc' },
+  },
+  plague_mist: {
+    rows: ['..gggg..', '.gGGGGg.', 'gGkkGGkg', 'gGGGGGGg', '.gGkkGg.', '..gggg..', '.g....g.'],
+    palette: { g: '#3f6212', G: '#84cc16', k: '#0f172a' },
   },
   plague_phage: {
-    rows: ['..gggg..', '.gGGGGg.', '..gGGg..', '...gg...', '.g.gg.g.', 'g..gg..g'],
-    palette: { g: '#4d7c0f', G: '#a3e635' },
+    rows: ['...cc...', '..cCCc..', 'ccCWWCcc', '..cCCc..', '...cc...', '..c..c..', '.c....c.'],
+    palette: { c: '#0d9488', C: '#2dd4bf', W: '#f0fdfa' },
+  },
+  mutagen: {
+    rows: ['..pppp..', '...pp...', '.pggggp.', 'pgGGGGgp', 'pgGppGgp', 'pgGGGGgp', '.pppppp.'],
+    palette: { p: '#a855f7', g: '#15803d', G: '#4ade80' },
+  },
+  necropolis: CITIZEN_SPRITES.ghost,
+  cyber_patch: {
+    rows: ['..c..c..', '.dddddd.', 'cdMccMdc', 'cdMppMdc', 'cdMccMdc', '.dddddd.', '..c..c..'],
+    palette: { c: '#38bdf8', d: '#1e1b4b', M: '#64748b', p: '#ec4899' },
   },
   monolith: BUILDING_SPRITES.monolith,
 };
@@ -530,18 +533,18 @@ export const DROPPER_SPRITES: Record<DropperId, PixelSprite> = {
 export function spriteForAchievementIcon(iconKey?: string): PixelSprite {
   switch (iconKey) {
     case 'flame':
-      return DROPPER_SPRITES.spark;
+      return DROPPER_SPRITES.seed_life;
     case 'borrow_fire':
-      return BUILDING_SPRITES.totem;
+      return DROPPER_SPRITES.hero_bless;
     case 'chimney':
-      return BUILDING_SPRITES.refinery;
+      return DROPPER_SPRITES.forge_tech;
     case 'ghost_worker':
     case 'ghost_majority':
       return CITIZEN_SPRITES.ghost;
     case 'lightning':
       return DROPPER_SPRITES.bolt;
     case 'blueprint':
-      return BUILDING_SPRITES.ppt_tower;
+      return BUILDING_SPRITES.monolith;
     case 'lightbulb':
       return BUILDING_SPRITES.hut;
     case 'fan':
@@ -549,16 +552,16 @@ export function spriteForAchievementIcon(iconKey?: string): PixelSprite {
       return DROPPER_SPRITES.chill;
     case 'versus':
     case 'swords':
-      return DROPPER_SPRITES.overdrive;
+      return DROPPER_SPRITES.war_horn;
     case 'boat':
       return EXTRA_SPRITES.boat;
     case 'cracked_glass':
       return EXTRA_SPRITES.cracked_glass;
     case 'flask':
     case 'specimen':
-      return DROPPER_SPRITES.eraser;
+      return DROPPER_SPRITES.plague_phage;
     case 'meteor':
-      return DROPPER_SPRITES.meteor;
+      return DROPPER_SPRITES.quake_wave;
     case 'weather':
       return DROPPER_SPRITES.rain_grain;
     case 'mushroom':
@@ -567,7 +570,7 @@ export function spriteForAchievementIcon(iconKey?: string): PixelSprite {
     case 'cyborg':
       return CITIZEN_SPRITES.cyborg;
     case 'rumor':
-      return DROPPER_SPRITES.rumor;
+      return DROPPER_SPRITES.war_horn;
     case 'padlock':
       return EXTRA_SPRITES.padlock;
     case 'map':

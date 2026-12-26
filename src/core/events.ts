@@ -1,5 +1,6 @@
 import { MAP_BY_ID } from './config';
 import type {
+  BuildingType,
   DishEventConfig,
   DishEventId,
   FactionId,
@@ -7,1355 +8,1013 @@ import type {
   MutationType,
   ResolvedEventView,
   StoryFlag,
+  TechStage,
   WeatherType,
 } from './types';
 
-/**
- * 36 个具象化培养皿事件：
- * - 前 6 个为【实时局势危机事件】，直接由皿内真实发生的饥荒/瘟疫/宣战/山火/传奇/暴动触发！
- * - 所有文案使用 {F1}/{F2} 占位符，弹出时自动绑定当前地图活着的真实族群名，彻底告别宽泛黑箱！
- * - 带有 defaultChoiceId：若玩家不点顶部提醒条，超时后按“放任演化”自然生效，绝不卡死操作。
- */
-export const EVENTS: DishEventConfig[] = [
+export interface EventOutcomeContext {
+  faithDelta: number;
+  entropyDelta: number;
+  tempDelta: number;
+  radDelta: number;
+  unrestDelta: number;
+  schismDelta: number;
+  setWeather?: WeatherType;
+  triggerComboName?: string;
+  triggerComboColor?: string;
+  addStoryFlag?: StoryFlag;
+  queueEvent?: { eventId: DishEventId; delaySec: number; reason: string };
+  addFood?: { faction: FactionId | 'all'; amount: number };
+  startWar?: { attacker: FactionId; defender: FactionId; reason: string };
+  stopWar?: boolean;
+  formAlliance?: { a: FactionId; b: FactionId };
+  advanceTech?: { faction: FactionId | 'all'; xp: number; forceMinStage?: TechStage };
+  spawnHero?: { faction: FactionId };
+  triggerQuake?: { faction?: FactionId };
+  triggerTsunami?: boolean;
+  sparkRebels?: { faction?: FactionId };
+  curePlague?: boolean;
+  sparkPlague?: { faction?: FactionId };
+  extinguishAllFires?: boolean;
+  igniteWildfire?: { faction?: FactionId };
+  pacifyRiots?: boolean;
+  mutateArea?: { faction: FactionId; to: MutationType; count: number };
+  buildStructure?: { faction: FactionId; type: BuildingType };
+  unlockAchievement?: 'gold_vein_choice' | 'black_gold_rush' | 'hero_envoy' | 'sky_machine_drop' | 'spore_heresy' | 'ice_fire_clash' | 'ghost_whisper';
+  logLine: string;
+}
+
+export const DISH_EVENTS: Record<DishEventId, DishEventConfig> = {
   // =========================================================================
-  // 6 个实时局势危机事件（由皿内真实灾难/冲突直接触发）
+  // 11 LIVE REAL-TIME CRISIS & DYNASTY EVENTS
   // =========================================================================
-  {
+  crisis_famine_raid: {
     id: 'crisis_famine_raid',
+    title: '🌾 断粮危机：{F1}欲越境抢仓',
     isCrisis: true,
-    defaultChoiceId: 'watch_starve',
-    chainLabel: '🚨 紧急局势 · 饥荒警报',
-    title: '【{F1}·断粮抢仓】',
-    desc: '{F1}粮仓濒临见底，已有族人饿得走不动路！酋长正集结饿民，准备越界强抢{F2}的粮食。',
-    choices: [
-      { id: 'drop_grain', label: '天降神粮救济{F1}', effectSummary: '{F1}立刻+52🌾  新垦农田  躁动-22  ★回馈', costFaith: 16 },
-      { id: 'arm_raid', label: '暗中递上火把促成抢粮', effectSummary: '★+14  ◈+58  {F1}立刻向{F2}宣战冲锋!' },
-      { id: 'watch_starve', label: '冷眼旁观（默认）', effectSummary: '免费  饥荒持续恶化，{F1}面临饿死或暴动风险' },
-    ],
-  },
-  {
-    id: 'crisis_plague_outbreak',
-    isCrisis: true,
-    defaultChoiceId: 'let_evolve',
-    chainLabel: '🚨 紧急局势 · 瘟疫蔓延',
-    title: '【{F1}·绿斑瘟疫】',
-    desc: '{F1}聚居地爆发接触传染的绿斑瘟疫，染病者冒绿烟咳嗽，走近谁就传给谁，再不管会清皿！',
-    choices: [
-      { id: 'drop_cure', label: '空投定向抗体清零瘟疫', effectSummary: '治愈全皿病患 + 赋予永久免疫  ◈+72', costFaith: 20 },
-      { id: 'quarantine_burn', label: '焦土隔离焚烧病源', effectSummary: '免费  立刻清除多数病源，但原地起小火、躁动+16' },
-      { id: 'let_evolve', label: '放任自然筛选（默认）', effectSummary: '免费  瘟疫继续传染，极少数幸存者会变异出孢子抗性' },
-    ],
-  },
-  {
-    id: 'crisis_border_war',
-    isCrisis: true,
-    defaultChoiceId: 'watch_war',
-    chainLabel: '🚨 紧急局势 · 全面开战',
-    title: '【{F1}向{F2}全面宣战】',
-    desc: '{F1}与{F2}为争地盘和粮仓彻底撕破脸，双方武装士兵已持矛列阵，随时可能灭族吞并！',
-    choices: [
-      { id: 'arm_attacker', label: '赐予{F1}铁矛强军助战', effectSummary: '{F1}战力暴涨、建哨塔  ◈+78  分裂+16', costFaith: 14 },
-      { id: 'ceasefire', label: '降下极光强制停火和谈', effectSummary: '立刻停战  双族各+22🌾  躁动-24', costFaith: 18 },
-      { id: 'watch_war', label: '坐山观虎斗（默认）', effectSummary: '★+12  战火升级，直到一方被吞并或力竭议和' },
-    ],
-  },
-  {
-    id: 'crisis_wildfire_panic',
-    isCrisis: true,
-    defaultChoiceId: 'let_burn',
-    chainLabel: '🚨 紧急局势 · 山火逼城',
-    title: '【{F1}·野火烧向农田】',
-    desc: '干燥烈风把山火吹向{F1}的麦田与木屋，火线正一格格逼近，居民四散奔逃！',
-    choices: [
-      { id: 'rain_save', label: '倾盆甘霖扑灭全皿山火', effectSummary: '全皿灭火  {F1}+28🌾并种新田  降温-7°C', costFaith: 14 },
-      { id: 'firebreak', label: '强拆外围木屋挖防火带', effectSummary: '免费  扑灭全部野火，但躁动+14、损失少许建设' },
-      { id: 'let_burn', label: '任由野火吞噬（默认）', effectSummary: '免费  火势扩大、升温+8°C，极易烧光农田闹饥荒' },
-    ],
-  },
-  {
-    id: 'crisis_hero_coronation',
-    isCrisis: true,
-    defaultChoiceId: 'rally_crusade',
-    chainLabel: '👑 文明里程碑 · 传奇崛起',
-    title: '【{F1}拥立传奇大首领】',
-    desc: '{F1}诞生了一位战功与威望无双的金冠传奇人物！全族聚在广场高呼，邻族{F2}寝食难安。',
-    choices: [
-      { id: 'bless_hero', label: '赐予王权建哨塔护国', effectSummary: '{F1}获哨塔+农田  ◈+88  大英雄气势暴涨', costFaith: 14 },
-      { id: 'humble_hero', label: '趁势征收供奉平衡诸族', effectSummary: '★+26  分裂-14  各族暂保均势' },
-      { id: 'rally_crusade', label: '任其率军北伐开疆（默认）', effectSummary: '免费  {F1}立刻向{F2}发动征服战、◈+55' },
-    ],
-  },
-  {
-    id: 'crisis_civil_riot',
-    isCrisis: true,
-    defaultChoiceId: 'let_riot',
-    chainLabel: '🚨 紧急局势 · 城内起义',
-    title: '【{F1}·怒民举火起义】',
-    desc: '{F1}怨气彻底失控！大批怒民举着火把和抗议木牌围住自家炼油厂与神殿，扬言掀翻旧秩序！',
-    choices: [
-      { id: 'appease_bread', label: '减负发粮安抚民心', effectSummary: '立刻平息暴乱  躁动-40  {F1}+32🌾', costFaith: 18 },
-      { id: 'thunder_crackdown', label: '落雷威慑强行清场', effectSummary: '免费  立刻镇压  ◈+62  但分裂+18且玻璃裂纹+1' },
-      { id: 'let_riot', label: '放任起义洗牌（默认）', effectSummary: '免费  暴民打砸建筑产★骤降，但混乱带来高额◈' },
-    ],
-  },
-
-  // =========================================================================
-  // 剧情链 1：陨铁神教线 (metal_shard -> chain_relic_schism -> chain_orbital_signal)
-  // =========================================================================
-  {
-    id: 'metal_shard',
-    defaultChoiceId: 'worship',
-    chainLabel: '剧情链 · 陨铁之谜 1/3',
-    title: '【{F1}·天降炽热陨铁】',
-    desc: '一块滚烫的异星陨铁砸在{F1}与{F2}交界处，两族探子都想抢先搬回自家锻造武器。',
-    mapTwists: {
-      volcanic_rift: '火山地形：熔岩热炼让化验直接熔出赛博义体与 +85◈！',
-      fungal_network: '菌丝网：菌丝立刻包住碎片，化验直接长出荧光菌巢！',
-      ring_atoll: '环礁坛：沉入中央泻湖会直接引爆电磁风暴！',
-    },
-    choices: [
-      { id: 'worship', label: '让{F1}封为神圣圣物', effectSummary: '★+18  分裂+16  引发两族眼红', chainNextTag: '→ 续章:圣物争夺战' },
-      { id: 'study', label: '命两族合力送作坊化验', effectSummary: '◈+48~85  按当前地图触发异变', chainNextTag: '→ 续章:天外信号' },
-      { id: 'buy_shield', label: '花星封装成科研样本', effectSummary: '◈+84  辐射-12  安全高产', costFaith: 24 },
-    ],
-  },
-  {
-    id: 'chain_relic_schism',
-    defaultChoiceId: 'back_crusade',
-    chainLabel: '剧情链 · 陨铁之谜 2/3',
-    title: '【{F1}与{F2}·圣物争夺战】',
-    desc: '因为上次把陨铁封为圣物，{F2}指控{F1}独吞神赐铁矿，两族士兵已在边界亮出兵器！',
-    choices: [
-      { id: 'split_relic', label: '强行切成两半平分', effectSummary: '分裂-18  ◈+58  双族各+18🌾', chainNextTag: '→ 终章:天外信号' },
-      { id: 'back_crusade', label: '默许全面开战抢夺', effectSummary: '立刻引爆两族战争  ◈+88  分裂+24', chainNextTag: '→ 终章:天外信号' },
-      { id: 'confiscate', label: '花星没收归入实验室', effectSummary: '躁动-22  ◈+68  避免流血', costFaith: 22 },
-    ],
-  },
-  {
-    id: 'chain_orbital_signal',
-    defaultChoiceId: 'amplify',
-    chainLabel: '剧情链 · 陨铁之谜 3/3',
-    title: '【{F1}·陨铁发出天外坐标】',
-    desc: '{F1}供奉的陨铁突然亮起刺眼蓝光，笔直朝培养皿玻璃外发射规律脉冲！',
-    choices: [
-      { id: 'decode', label: '花星架台破译星际电波', effectSummary: '◈+165  诞生赛博义体 + 霓虹尖塔!', costFaith: 34 },
-      { id: 'amplify', label: '顺势放大成全皿磁暴', effectSummary: '◈+120  切磁暴天气  裂纹+1' },
-      { id: 'smash', label: '当场砸碎保一方平安', effectSummary: '皿体+18%  ★+24  平息躁动' },
-    ],
-  },
-
-  // =========================================================================
-  // 剧情链 2：劳资与幽灵工会线 (worker_petition -> union_strike -> chain_ghost_boardroom)
-  // =========================================================================
-  {
-    id: 'worker_petition',
     defaultChoiceId: 'ignore',
-    chainLabel: '剧情链 · 劳资风波 1/3',
-    title: '【{F1}·矿工举牌请愿】',
-    desc: '{F1}一群浑身黑油的工匠在炼油厂外举牌抗议，要求每天多发口粮并取消通宵轮班。',
-    mapTwists: {
-      volcanic_rift: '火山地形：酷热让火气翻倍，无视会导致躁动 +30！',
-      ring_atoll: '环礁坛：可开放免税港化解抗议并狂赚商贸熵！',
-    },
+    desc: '{F1}粮仓见底、农田枯黄，饿红眼的饥民抄起木矛，正商议突袭{F2}夺粮！',
     choices: [
-      { id: 'grant', label: '拨款发粮并批准轮休', effectSummary: '躁动-32  {F1}+26🌾  ◈+34', costFaith: 18 },
-      { id: 'ignore', label: '当背景噪音无视', effectSummary: '免费  ◈+38  躁动+20', chainNextTag: '→ 续章:全皿大罢工' },
-      { id: 'speedup', label: '加发铁具强行催工', effectSummary: '◈+62  1人过劳化鬼  躁动+16', chainNextTag: '→ 续章:全皿大罢工' },
-      { id: 'atoll_port', label: '环礁专属：开免税港', effectSummary: '免费  躁动-25  ◈+84  发商船', mapOnly: 'ring_atoll' },
+      { id: 'drop_grain', label: '降下神粮赈灾', effectSummary: '-12★，{F1}+45🌾，止饥安民、免去战祸', costFaith: 12 },
+      { id: 'raid_neighbor', label: '默许越境抢粮', effectSummary: '立刻引爆{F1}攻打{F2}的抢粮战，+◈36' },
+      { id: 'ignore', label: '听天由命', effectSummary: '饥荒蔓延，民怨 +12，考验部落韧性' },
     ],
   },
-  {
-    id: 'union_strike',
-    defaultChoiceId: 'ghost_scab',
-    chainLabel: '剧情链 · 劳资风波 2/3',
-    title: '【全皿跨族大罢工】',
-    desc: '{F1}带头掀翻工具，连死对头{F2}的工匠也罕见加入联合停工，广场火把通明！',
-    mapTwists: {
-      volcanic_rift: '火山专属：可发免费地热取暖券零成本平息并赚工业熵！',
-    },
+  crisis_plague_outbreak: {
+    id: 'crisis_plague_outbreak',
+    title: '☣ 绿斑瘟疫：{F1}请求驱疫',
+    isCrisis: true,
+    defaultChoiceId: 'let_spread',
+    desc: '{F1}城内燃起艾草浓烟，绿色毒雾沿街道扩散，染病者接连倒下！',
     choices: [
-      { id: 'pay_bonus', label: '咬牙发奖金补口粮', effectSummary: '躁动-42  全族+24🌾  提效24秒', costFaith: 30 },
-      { id: 'ghost_scab', label: '招不吃饭的幽灵顶班', effectSummary: '幽灵+2  ◈+62  活人躁动+24', chainNextTag: '→ 终章:幽灵董事会' },
-      { id: 'bolt_scare', label: '落雷劈碎广场强行复工', effectSummary: '◈+66  分裂+18  裂纹+1' },
-      { id: 'lava_bonus', label: '火山专属：发地热券', effectSummary: '免费  躁动-28  ◈+78', mapOnly: 'volcanic_rift' },
+      { id: 'heal', label: '降下圣泉驱疫', effectSummary: '-14★，全世治愈瘟疫并获永久抗体！', costFaith: 14 },
+      { id: 'quarantine', label: '严令封城隔离', effectSummary: '遏制外传并返还 +14★，但民怨 +12' },
+      { id: 'let_spread', label: '任由自然筛选', effectSummary: '瘟疫继续蔓延，幸存者有概率生出抗体，+◈35' },
     ],
   },
-  {
-    id: 'chain_ghost_boardroom',
-    defaultChoiceId: 'sign_ghost',
-    chainLabel: '剧情链 · 劳资风波 3/3',
-    title: '【幽灵工会接管{F1}产线】',
-    desc: '不眠不休的幽灵工人在{F1}成立了董事会，宣称只要交出夜班权，从此绝不闹饥荒也不罢工。',
+  crisis_border_war: {
+    id: 'crisis_border_war',
+    title: '⚔ 烽火连天：{F1}与{F2}大决战',
+    isCrisis: true,
+    defaultChoiceId: 'escalate',
+    desc: '{F1}与{F2}战旗猎猎、箭雨交织，边疆民居燃起滚滚浓烟，战局来到胜负分水岭！',
     choices: [
-      { id: 'sign_ghost', label: '签字移交夜班管理权', effectSummary: '赠幽灵熔炉 + 幽灵+3  ◈+115!' },
-      { id: 'buyout', label: '花星买断工会股权', effectSummary: '躁动清零  ◈+148  保住活人主权', costFaith: 32 },
-      { id: 'banish', label: '强光驱散夜班幽灵', effectSummary: '★+28  分裂-20  全皿升温+8°C' },
+      { id: 'back_attacker', label: '助威{F1}决胜', effectSummary: '赐{F1}军粮与铁甲，加速攻城吞并，+◈44' },
+      { id: 'mediate', label: '降下和平神谕', effectSummary: '-14★，立刻停战缔结盟约、共享商路！', costFaith: 14 },
+      { id: 'escalate', label: '观望惨烈厮杀', effectSummary: '双方死战不止，战后将立起英雄墓碑，+◈50' },
     ],
   },
-
-  // =========================================================================
-  // 剧情链 3：荧光菌丝觉醒线 (spore_bloom_hint -> spore_cuisine -> chain_mycelium_hive)
-  // =========================================================================
-  {
-    id: 'spore_bloom_hint',
-    defaultChoiceId: 'let_grow',
-    chainLabel: '剧情链 · 菌丝觉醒 1/3',
-    title: '【{F1}·田边钻出荧光巨菇】',
-    desc: '{F1}潮湿的农田边一夜冒出一片发光紫蘑菇，饥肠辘辘的村民正犹豫要不要摘来煮汤。',
-    preferredMaps: ['fungal_network'],
-    mapTwists: {
-      fungal_network: '菌丝网加成：放任生长立刻沿地脉联网，产熵额外 +40！',
-      volcanic_rift: '火山地形：火烧反而烤出焦香蘑菇赚 ★+22！',
-    },
+  crisis_wildfire_panic: {
+    id: 'crisis_wildfire_panic',
+    title: '🔥 山火逼城：{F1}农田告急',
+    isCrisis: true,
+    defaultChoiceId: 'burn_out',
+    desc: '熊熊野火吞噬林地逼近{F1}粮仓，火光映红天穹，居民惊慌奔逃！',
     choices: [
-      { id: 'let_grow', label: '放任长成荧光菌巢', effectSummary: '赠菌巢+孢子怪  {F1}+22🌾  辐射+18', chainNextTag: '→ 续章:荧光料理' },
-      { id: 'sample', label: '花星规范封存采样', effectSummary: '◈+78  辐射-10  稳健科研', costFaith: 22 },
-      { id: 'burn', label: '一把火烧个干净', effectSummary: '辐射-18  升温+10°C  小心带起火星' },
+      { id: 'rain', label: '唤来甘霖扑灭', effectSummary: '-12★，立刻扑灭全世明火、肥沃焦土 +28🌾', costFaith: 12 },
+      { id: 'firebreak', label: '抢建防火沟渠', effectSummary: '灭火并获得焦炭冶炼经验，科技大进！' },
+      { id: 'burn_out', label: '任由烈火肆虐', effectSummary: '高温 +6°C，可能烧毁农田，+◈34' },
     ],
   },
-  {
-    id: 'spore_cuisine',
-    defaultChoiceId: 'national_dish',
-    chainLabel: '剧情链 · 菌丝觉醒 2/3',
-    title: '【{F1}·荧光菌汤救急餐】',
-    desc: '{F1}把荧光蘑菇熬成翠绿大锅汤，喝完管饱还抗瘟疫，就是脑袋顶开始长小伞盖。',
-    preferredMaps: ['fungal_network'],
+  crisis_hero_coronation: {
+    id: 'crisis_hero_coronation',
+    title: '👑 乱世英杰：{F1}传奇领袖崛起',
+    isCrisis: true,
+    defaultChoiceId: 'inspire',
+    desc: '{F1}的传奇英雄威望如日中天，万民高呼其名，等待你指引他的宿命道路！',
     choices: [
-      { id: 'national_dish', label: '推广为全族抗饥荒国菜', effectSummary: '3人变孢子怪  全族+30🌾  ◈+75', chainNextTag: '→ 终章:母体联网' },
-      { id: 'export_rival', label: '高价倒卖给敌族{F2}', effectSummary: '★+24  分裂+18  ◈+38' },
-      { id: 'ban_food', label: '贴封条全面查封', effectSummary: '辐射-18  躁动+14' },
+      { id: 'conqueror', label: '赐予征伐王冠', effectSummary: '率军向{F2}发起统一圣战，士气暴涨 +◈52' },
+      { id: 'inspire', label: '赐予贤王圣典', effectSummary: '全世民怨 -20，科技与粮仓双双丰收，+★24' },
+      { id: 'alliance_king', label: '遣使号召诸族结盟', effectSummary: '与{F2}缔结黄金同盟，开启和平联邦！' },
     ],
   },
-  {
-    id: 'chain_mycelium_hive',
-    defaultChoiceId: 'merge_mind',
-    chainLabel: '剧情链 · 菌丝觉醒 3/3',
-    title: '【地下菌丝吞并全皿地脉】',
-    desc: '所有菌巢在地下连成了巨型神经网络，{F1}与{F2}踩在地上就能直接共享念头与抗体！',
+  crisis_civil_riot: {
+    id: 'crisis_civil_riot',
+    title: '✊ 民怨沸腾：{F1}爆发火把暴乱',
+    isCrisis: true,
+    defaultChoiceId: 'harsh',
+    desc: '赋税、饥荒与拥挤逼出了怒火！{F1}的暴民高举火把冲向城心！',
     choices: [
-      { id: 'merge_mind', label: '接入共鸣菌网', effectSummary: '◈+155  孢子怪+3  清零瘟疫与分裂!' },
-      { id: 'harvest_enzyme', label: '提取高价荧光酶', effectSummary: '★+45  ◈+75  辐射-15' },
-      { id: 'quarantine', label: '花星注入抑菌剂', effectSummary: '辐射-35  皿体+16%  ◈+62', costFaith: 26 },
+      { id: 'concede', label: '开仓减赋安抚', effectSummary: '-14★，立刻平息暴乱，{F1}+32🌾、民怨 -28', costFaith: 14 },
+      { id: 'harsh', label: '铁腕镇压乱党', effectSummary: '保住权威但埋下叛军火种，分裂 +14、+◈42' },
+      { id: 'reform', label: '立宪分权改制', effectSummary: '平息暴乱并推动时代科技跃迁，+◈36' },
     ],
   },
-
-  // =========================================================================
-  // 剧情链 4：玻璃外的目光线 (glass_whisper -> fourth_wall_letter -> chain_dish_telescope)
-  // =========================================================================
-  {
-    id: 'glass_whisper',
-    defaultChoiceId: 'knock',
-    chainLabel: '剧情链 · 穹顶之外 1/3',
-    title: '【{F1}学者发现玻璃边界】',
-    desc: '{F1}的探险队走到世界尽头，伸手摸到冰冷坚硬的透明高墙，上面映出一双巨大的眼睛。',
+  crisis_overpopulation: {
+    id: 'crisis_overpopulation',
+    title: '🏘 人满为患：{F1}土地承载告警',
+    isCrisis: true,
+    defaultChoiceId: 'expand_war',
+    desc: '{F1}人丁爆满、田地不够分，年轻一辈吵着要越境抢地或另立新邦！',
     choices: [
-      { id: 'knock', label: '轻敲玻璃回应他们', effectSummary: '◈+56  裂纹+1  全族震撼', chainNextTag: '→ 续章:第四面墙来信' },
-      { id: 'haze', label: '起雾遮挡视线', effectSummary: '切浓雾  躁动-16  暂缓觉醒' },
-      { id: 'gift_star', label: '花星降下幻象极光掩饰', effectSummary: '切极光  ◈+84  躁动-22', costFaith: 24 },
+      { id: 'expand_war', label: '默许扩土征伐', effectSummary: '{F1}向{F2}发动抢地大战，消化过剩人口 +◈46' },
+      { id: 'new_farms', label: '赐下沃土开荒', effectSummary: '-14★，辟出新农田 +36🌾、民怨 -18', costFaith: 14 },
+      { id: 'split_rebel', label: '放任分裂出走', effectSummary: '部分族人举旗另立叛军/新邦，局势大变！' },
     ],
   },
-  {
-    id: 'fourth_wall_letter',
-    defaultChoiceId: 'reply',
-    chainLabel: '剧情链 · 穹顶之外 2/3',
-    title: '【{F1}用篝火拼出求问信】',
-    desc: '{F1}居民在空地用篝火拼出一行大字：“外面那位，我们是你的文明，还是实验样本？”',
+  crisis_unification_coronation: {
+    id: 'crisis_unification_coronation',
+    title: '👑 天下一统：{F1}加冕世界帝国！',
+    isCrisis: true,
+    defaultChoiceId: 'benevolent',
+    desc: '漫长征伐终于落幕，{F1}将唯一国旗插遍四方，万民仰望苍穹等待新帝国国策！',
     choices: [
-      { id: 'reply', label: '用火光回拼“继续演化”', effectSummary: '◈+86  裂纹+1  觉醒加速', chainNextTag: '→ 终章:穹顶望远镜' },
-      { id: 'send_gift', label: '花星回赠神粮与宝箱', effectSummary: '全族+35🌾  躁动-28  ◈+52', costFaith: 24 },
-      { id: 'wipe_msg', label: '直接吹散篝火假装没看见', effectSummary: '躁动+20  分裂+12  ◈+38' },
+      { id: 'benevolent', label: '行仁政开黄金盛世', effectSummary: '全图欢庆、民怨 -26、赐粮建奇观，稳步走向[永耀帝国]！' },
+      { id: 'iron_tax', label: '严法集权速推科技', effectSummary: '科技与声望暴涨 +◈110，但民怨 +22（小心叛军起义！）' },
     ],
   },
-  {
-    id: 'chain_dish_telescope',
-    defaultChoiceId: 'smile',
-    chainLabel: '剧情链 · 穹顶之外 3/3',
-    title: '【{F1}架起对准你的望远镜】',
-    desc: '{F1}的学者与义体连夜造出巨型反射镜，稳稳对准玻璃外的你——他们看清了你的界面按钮！',
+  crisis_rebel_secession: {
+    id: 'crisis_rebel_secession',
+    title: '🏴 裂土称王：帝国边疆燃起黑红叛旗！',
+    isCrisis: true,
+    defaultChoiceId: 'civil_war',
+    desc: '旧邦遗民不堪压迫与拥挤，在{F2}故地燃起烽火自立叛军，向{F1}皇朝宣战！',
     choices: [
-      { id: 'smile', label: '大方点头致意', effectSummary: '◈+168  诞生义体  裂纹+1' },
-      { id: 'jam_lens', label: '花星发电磁脉冲致盲镜头', effectSummary: '皿体+18%  躁动-24  ◈+90', costFaith: 32 },
-      { id: 'smash_scope', label: '一道落雷直接劈碎望远镜', effectSummary: '★+20  躁动+28  分裂+16' },
+      { id: 'civil_war', label: '爆发惨烈平叛内战', effectSummary: '王朝与叛军正面血战，胜败将决定中兴或崩盘！' },
+      { id: 'grant_federal', label: '改制诸族联邦和解', effectSummary: '-18★，停止流血，改建[和平同盟]，民怨 -28', costFaith: 18 },
+    ],
+  },
+  crisis_earthquake_omen: {
+    id: 'crisis_earthquake_omen',
+    title: '🌋 地脉震颤：{F1}地下传出闷雷',
+    isCrisis: true,
+    defaultChoiceId: 'quake_hit',
+    desc: '井水翻涌、鸟兽惊飞，{F1}脚下的地壳板块即将发生剧烈错动！',
+    choices: [
+      { id: 'quake_hit', label: '静观大地震重塑山河', effectSummary: '撕裂永久峡谷改变地形，且有高概率震出黄金/石油矿脉！' },
+      { id: 'stabilize', label: '神力稳固地壳', effectSummary: '-16★，保住城防与农田，全世感恩 +◈38', costFaith: 16 },
+    ],
+  },
+  crisis_tsunami_surge: {
+    id: 'crisis_tsunami_surge',
+    title: '🌊 骇浪将至：外海退潮百丈！',
+    isCrisis: true,
+    defaultChoiceId: 'let_wave',
+    desc: '海水诡异暴退露出海底礁石，远方海平面升起一道遮天白浪！',
+    choices: [
+      { id: 'let_wave', label: '任由海啸重塑海岸', effectSummary: '巨浪横扫并永久淹没低洼滩涂，退潮后沃泥丰产 +◈55' },
+      { id: 'evacuate', label: '神谕高地避难', effectSummary: '-12★，大幅减少伤亡，海啸仍会重塑海岸线！', costFaith: 12 },
     ],
   },
 
   // =========================================================================
-  // 剧情链 5：跨族黑市帝国线 (island_trade_fair -> strait_smuggler -> chain_star_bank)
+  // 8 DISCOVERY & EVOLUTION STORY CHAINS (Gold / Oil / Steam / Mech / Relics)
   // =========================================================================
-  {
-    id: 'island_trade_fair',
-    defaultChoiceId: 'tax',
-    chainLabel: '剧情链 · 黑市帝国 1/3',
-    title: '【{F1}与{F2}·边境粮食集市】',
-    desc: '{F1}的麦子与{F2}的铁器在交界处摆出热闹黑市，暂时盖过了边境的火药味。',
-    preferredMaps: ['four_archipelago', 'ring_atoll', 'pangea_tribes'],
+  disc_gold_vein: {
+    id: 'disc_gold_vein',
+    title: '✨ 平民奇遇：{F1}挖出巨型黄金矿脉！',
+    chainLabel: '黄金时代奇遇 1/2',
+    defaultChoiceId: 'mint_coin',
+    desc: '{F1}一名农夫深耕掘土时，铁镐撞出刺眼金光——整条露天黄金脉暴露在阳光下！',
     choices: [
-      { id: 'tax', label: '放行并征收什一星税', effectSummary: '★+22  双族+18🌾  发商船', chainNextTag: '→ 续章:走私夜航' },
-      { id: 'subsidize', label: '花星免税建永久商道', effectSummary: '◈+78  分裂-20  全族+28🌾', costFaith: 20, chainNextTag: '→ 续章:走私夜航' },
-      { id: 'sabotage', label: '散布假账挑起两族火并', effectSummary: '立刻引发边境战火  ◈+56  分裂+22' },
+      { id: 'mint_coin', label: '铸金币通商万邦', effectSummary: '神恩 +38★、商队大兴（小心{F2}眼红劫掠！）', chainNextTag: '开启淘金商潮' },
+      { id: 'gold_wonder', label: '秘藏黄金筑圣殿', effectSummary: '立起金色圣坛 +◈75，但重役埋下矿工不满', chainNextTag: '埋下矿潮伏笔' },
+      { id: 'share_gold', label: '分金诸族缔结盟约', effectSummary: '与{F2}立刻结盟共享富足，民怨 -15 +◈45', chainNextTag: '开启黄金同盟' },
     ],
   },
-  {
-    id: 'strait_smuggler',
-    defaultChoiceId: 'cut_in',
-    chainLabel: '剧情链 · 黑市帝国 2/3',
-    title: '【{F1}·深夜走私船队】',
-    desc: '{F1}商帮半夜偷运军火和紧缺口粮给{F2}，账本上全写着“普通蘑菇干”。',
+  disc_gold_aftermath: {
+    id: 'disc_gold_aftermath',
+    title: '✨ 黄金余波：富庶引来风云变幻',
+    chainLabel: '黄金时代奇遇 2/2',
+    defaultChoiceId: 'defend_gold',
+    desc: '{F1}的黄金传说传遍四海——{F2}陈兵边境蠢蠢欲动，城内矿工也在争夺分配权！',
     choices: [
-      { id: 'cut_in', label: '默许走私并暗抽三成红利', effectSummary: '★+26  ◈+52  躁动+12', chainNextTag: '→ 终章:培养皿中央银行' },
-      { id: 'bust_them', label: '当场查抄充公发粮', effectSummary: '★+16  全族+24🌾  分裂+16' },
-      { id: 'legalize', label: '花星招安为官办海运', effectSummary: '◈+88  全族+20🌾  发船翻倍', costFaith: 24, chainNextTag: '→ 终章:培养皿中央银行' },
+      { id: 'defend_gold', label: '以金铸甲、整军备战', effectSummary: '推进科技至铁器/蒸汽，爆发黄金争夺战 +◈80' },
+      { id: 'gold_charter', label: '设立万邦黄金银行', effectSummary: '与{F2}签下和平通商盟约，神恩 +48★！' },
     ],
   },
-  {
-    id: 'chain_star_bank',
-    defaultChoiceId: 'tax_bank',
-    chainLabel: '剧情链 · 黑市帝国 3/3',
-    title: '【{F1}开设星数中央银行】',
-    desc: '{F1}巨商盖起闪亮大楼，竟然开始发行“信用星券”并垄断全皿粮价！',
+  disc_black_gold_oil: {
+    id: 'disc_black_gold_oil',
+    title: '🛢 黑金喷涌：{F1}凿出滚滚地下石油！',
+    chainLabel: '工业机械进化 1/2',
+    defaultChoiceId: 'ignite_steam',
+    desc: '{F1}凿井取水时，漆黑粘稠的液体冲天喷涌，遇火竟燃起炽热烈焰——这是推动文明跨代的「黑金」！',
     choices: [
-      { id: 'tax_bank', label: '笑纳巨额红利并默许扩张', effectSummary: '★+52  赠空壳巨塔  躁动+22' },
-      { id: 'bail_in', label: '花星入股改造为救灾金库', effectSummary: '◈+150  全族+40🌾  躁动-20', costFaith: 34 },
-      { id: 'burst_now', label: '戳破泡沫没收全部存粮', effectSummary: '★+34  ◈+68  全族+30🌾  躁动+26' },
+      { id: 'ignite_steam', label: '点燃蒸汽炉（工业革命！）', effectSummary: '{F1}立刻跃迁至【蒸汽黑金】时代！建炼炉 +◈95，伴生微雾霾', chainNextTag: '开启蒸汽纪元' },
+      { id: 'black_fire_arms', label: '浇铸黑火战具征服四方', effectSummary: '{F1}战力飙升并向{F2}宣战，科技大进 +◈85', chainNextTag: '开启黑火争霸' },
+      { id: 'seal_well', label: '封井护田、敬畏大地', effectSummary: '免除污染，全族农田大丰收 +45🌾、神恩 +28★' },
+    ],
+  },
+  disc_steam_smoke: {
+    id: 'disc_steam_smoke',
+    title: '⚙ 齿轮轰鸣：{F1}迈向全自动化机械！',
+    chainLabel: '工业机械进化 2/2',
+    defaultChoiceId: 'mech_leap',
+    desc: '自从点燃黑金，{F1}的工匠从蒸汽机一路研造出精密齿轮与自动机械臂，文明站在机械飞升门槛上！',
+    choices: [
+      { id: 'mech_leap', label: '跨入【机械星海】纪元！', effectSummary: '{F1}直升最高机械科技，建起天工尖塔并诞生首批义体！' },
+      { id: 'clean_steam', label: '改良清洁蒸汽稳步发展', effectSummary: '清除雾霾、粮产大涨 +35🌾，稳冲和平星海结局！' },
+    ],
+  },
+  disc_ancient_mech: {
+    id: 'disc_ancient_mech',
+    title: '🤖 地底遗骸：{F1}挖出史前机械核心！',
+    chainLabel: '远古科技奇遇',
+    defaultChoiceId: 'decode',
+    desc: '{F1}矿工在深岩层掘出一具仍在闪烁蓝光的金属巨械，与周围石器茅屋格格不入！',
+    choices: [
+      { id: 'decode', label: '拆解逆向研究', effectSummary: '{F1}科技连跳一阶并诞生 1 名机械义体，+◈90！' },
+      { id: 'worship', label: '奉为圣物立坛供奉', effectSummary: '神恩 +40★、士气大涨，但排斥外来异族' },
+    ],
+  },
+  disc_iron_meteor: {
+    id: 'disc_iron_meteor',
+    title: '☄ 陨铁天降：{F1}拾获星辰寒铁',
+    defaultChoiceId: 'forge_iron',
+    desc: '一颗赤热流星坠入{F1}荒原，冷却后留下比石头坚硬十倍的天外精铁！',
+    choices: [
+      { id: 'forge_iron', label: '开炉锻造铁犁与铁剑', effectSummary: '{F1}跨入【铁器城邦】时代，建铁炉 +◈65！' },
+      { id: 'trade_iron', label: '与{F2}共享铁艺换粮', effectSummary: '两族科技同升并缔结贸易和平，+32🌾！' },
+    ],
+  },
+  disc_ancient_codex: {
+    id: 'disc_ancient_codex',
+    title: '📜 古碑法典：{F1}破译远古治世石碑',
+    defaultChoiceId: 'enact_law',
+    desc: '山崖崩塌露出一面刻满星图与律文的远古巨碑，长老们争论该如何践行碑文。',
+    choices: [
+      { id: 'enact_law', label: '依碑立仁政法典', effectSummary: '全世民怨 -22，神恩 +32★，推进和平演进' },
+      { id: 'war_codex', label: '摘录兵法统军拓土', effectSummary: '{F1}诞生传奇将领并大幅提升战力！' },
+    ],
+  },
+  disc_sacred_spring: {
+    id: 'disc_sacred_spring',
+    title: '💧 灵泉涌出：{F1}发现不枯治愈圣泉',
+    defaultChoiceId: 'drink_spring',
+    desc: '地震后的山谷渗出碧蓝泉水，饮者百病不侵、农田灌溉倍增！',
+    choices: [
+      { id: 'drink_spring', label: '引泉灌田治疫', effectSummary: '治愈疫病、{F1}+44🌾、建良田，民心大振' },
+      { id: 'shrine_spring', label: '筑泉神庙迎诸族朝圣', effectSummary: '神恩 +36★，与{F2}关系转暖缔结通商' },
     ],
   },
 
   // =========================================================================
-  // 精选地貌与生态随机事件 (15)
+  // 5 SPECIES & HERO DRAG-DROP LINKAGE EVENTS
   // =========================================================================
-  {
-    id: 'strait_frost',
-    defaultChoiceId: 'freeze',
-    title: '【寒潮突袭{F1}与{F2}】',
-    desc: '一股极地冷锋掠过培养皿，水面开始嘎吱结冰，{F1}的冬麦田眼看要冻死！',
-    preferredMaps: ['glacier_shatter'],
-    mapTwists: {
-      volcanic_rift: '火山地形：寒潮撞上熔岩蒸腾出厚雾，直接暴涨 +82◈！',
-      glacier_shatter: '碎冰原：五块浮冰彻底冻连，步兵全图直通并诞生双雪民！',
-    },
+  drag_hero_envoy: {
+    id: 'drag_hero_envoy',
+    title: '👑 孤胆使者：传奇英雄空降{F1}腹地！',
+    chainLabel: '神手拖拽联动',
+    defaultChoiceId: 'parley',
+    desc: '你亲手将一名威名赫赫的传奇英雄投入{F1}领地！{F1}全军震动，枪戟齐指却无人敢先动！',
     choices: [
-      { id: 'freeze', label: '顺势冰封孵化耐寒雪民', effectSummary: '降温-16°C  诞生极寒雪民  ◈+46' },
-      { id: 'warm_up', label: '花星燃起全城暖炉保田', effectSummary: '升温+12°C  全族+28🌾  躁动-16', costFaith: 18 },
-      { id: 'lava_steam', label: '火山专属：引冷风炼蒸汽', effectSummary: '免费  切浓雾  ◈+88  ★+14', mapOnly: 'volcanic_rift' },
+      { id: 'parley', label: '劝和缔结盟约', effectSummary: '英雄折服{F1}，立刻停战并与{F2}结成同盟！+◈68' },
+      { id: 'duel', label: '斩将夺旗震慑四方', effectSummary: '英雄血战斩敌大涨军威，大幅削弱{F1}士气 +◈82' },
+      { id: 'tribute', label: '令其纳粮进贡', effectSummary: '{F1}献上 +38★ 神恩与军粮，臣服示好！' },
     ],
   },
-  {
-    id: 'ghost_inspector',
-    defaultChoiceId: 'hire',
-    title: '【{F1}·幽灵督察官降临】',
-    desc: '一名戴黑框眼镜的半透明督察飘进{F1}粮仓与工坊，掏出本子核对谁在摸鱼。',
+  drag_sky_machine: {
+    id: 'drag_sky_machine',
+    title: '🤖 天降神机：机械义体降临原始部落{F1}！',
+    chainLabel: '神手拖拽联动',
+    defaultChoiceId: 'reverse_engineer',
+    desc: '仍在刀耕火种的{F1}先民围着从天而降的钢铁义体目瞪口呆——他们从未见过发光的金属生灵！',
     choices: [
-      { id: 'hire', label: '聘为本皿永久总监', effectSummary: '幽灵+2  ◈+54  活人躁动+14' },
-      { id: 'bribe', label: '花星请他去敌族{F2}挑刺', effectSummary: '★+12  ◈+72  躁动-14', costFaith: 18 },
-      { id: 'banish', label: '一道闪光直接超度', effectSummary: '躁动-22  ★+16' },
+      { id: 'reverse_engineer', label: '传授锻造与齿轮技艺', effectSummary: '{F1}立刻跳级跃迁至【蒸汽黑金】时代！建工坊 +◈90' },
+      { id: 'deify', label: '奉为钢铁神明朝拜', effectSummary: '立起圣坛、神恩 +45★，但部族变得狂热排外' },
+      { id: 'smash', label: '惊恐砸毁排斥异物', effectSummary: '民怨 +12，换取铁块资源 +◈40' },
     ],
   },
-  {
-    id: 'dish_resonance_hum',
-    defaultChoiceId: 'listen',
-    title: '【玻璃皿底传来共振低鸣】',
-    desc: '整个培养皿像音叉一样震动，{F1}的篝火和水面同时泛起规则同心波纹。',
+  drag_spore_heresy: {
+    id: 'drag_spore_heresy',
+    title: '🍄 异端入侵：孢子异种落入{F1}良田！',
+    chainLabel: '神手拖拽联动',
+    defaultChoiceId: 'crusade',
+    desc: '你把荧光孢子异种丢进了{F1}的麦田！紫色菌丝瞬间爬满田埂，四周部落拉响号角！',
     choices: [
-      { id: 'listen', label: '让各族学者记录波形', effectSummary: '◈+62  裂纹+1  躁动+8' },
-      { id: 'dampen', label: '花星垫上隔震硅胶垫', effectSummary: '皿体+18%  躁动-22  ◈+38', costFaith: 20 },
-      { id: 'hum_back', label: '敲击皿壁反向共振', effectSummary: '切磁暴  ◈+76  分裂+12' },
+      { id: 'crusade', label: '诸族结成讨伐同盟', effectSummary: '{F1}与{F2}放下旧怨结盟清剿异端！+◈72' },
+      { id: 'embrace', label: '试饮菌汤探索共生', effectSummary: '辐射 +14、催生菌巢并免除本季饥荒，走菌毯路线！' },
     ],
   },
-  {
-    id: 'meteor_tourist_boom',
-    defaultChoiceId: 'tickets',
-    title: '【{F1}·陨石坑朝圣热】',
-    desc: '{F1}的陨石坑被传成神迹入口，连{F2}的旅人都背着干粮跑来围观打卡。',
+  drag_ghost_haunt: {
+    id: 'drag_ghost_haunt',
+    title: '👻 幽冥夜袭：亡灵空降{F1}营地！',
+    chainLabel: '神手拖拽联动',
+    defaultChoiceId: 'terrify',
+    desc: '半透明的幽蓝英灵穿墙飘入{F1}主城，火把瞬间变绿，守军魂飞魄散！',
     choices: [
-      { id: 'tickets', label: '围栅栏收香火门票', effectSummary: '★+28  赠陨石坑  躁动+10' },
-      { id: 'excavate', label: '花星深挖坑底奇异矿脉', effectSummary: '◈+92  诞生电弧行者', costFaith: 24 },
-      { id: 'cordon', label: '拉警戒线封锁防辐射', effectSummary: '辐射-16  躁动-14' },
+      { id: 'terrify', label: '趁乱吓溃敌军士气', effectSummary: '{F1}军心大乱四散溃逃，{F2}趁机占尽优势 +◈65' },
+      { id: 'ritual', label: '设坛超度立起古碑', effectSummary: '平息惊恐，获先祖庇佑 +36★，建墓碑与祭坛' },
     ],
   },
-  {
-    id: 'acid_cloud_front',
-    defaultChoiceId: 'neutralize',
-    title: '【酸雨毒云笼罩{F1}上空】',
-    desc: '一团刺鼻的绿黄色酸云飘到{F1}农田正上方，淋下去不仅毁庄稼还可能诱发瘟疫！',
+  drag_ice_fire_miracle: {
+    id: 'drag_ice_fire_miracle',
+    title: '❄🔥 冰火激荡：极寒雪民闯入炽热之地！',
+    chainLabel: '神手拖拽联动',
+    defaultChoiceId: 'crystal',
+    desc: '雪民周身霜气与酷热熔岩碰撞出冲天白雾，蒸汽凝结成璀璨的冰火晶核！',
     choices: [
-      { id: 'collect', label: '架槽收集酸液炼铁', effectSummary: '切酸雨  ◈+62  躁动+14  农田受损' },
-      { id: 'neutralize', label: '花星撒碱粉化毒为甘霖', effectSummary: '转晴  全族+26🌾  雾霾清零  ◈+46', costFaith: 18 },
-      { id: 'spore_party', label: '菌丝网专属：借酸雨催熟孢子', effectSummary: '免费  孢子怪+2  全族+20🌾  ◈+86', mapOnly: 'fungal_network' },
+      { id: 'crystal', label: '采集冰火晶核推进科技', effectSummary: '瞬间降温 -10°C、科技大进 +◈88 +★28！' },
+      { id: 'steam_bath', label: '化作甘霖浇灌四方', effectSummary: '全世补粮 +38🌾、扑灭山火并安抚民怨！' },
     ],
   },
-  {
-    id: 'neon_leak',
-    defaultChoiceId: 'shield',
-    title: '【{F1}·赛博芯片散落街头】',
-    desc: '一盒来路不明的发光义体零件在{F1}市集打翻，工匠们眼睛都看直了。',
+
+  // =========================================================================
+  // 7 LIVING DIPLOMACY & WORLD EVENTS
+  // =========================================================================
+  diplo_coalition_call: {
+    id: 'diplo_coalition_call',
+    title: '🛡 合纵盟书：{F1}邀{F2}共抗强权',
+    defaultChoiceId: 'sign_pact',
+    desc: '{F1}使节星夜兼程抵达{F2}营帐，提议立下攻守同盟、互派商队与援军！',
     choices: [
-      { id: 'install', label: '当场给勇士装上义体', effectSummary: '义体+2  辐射+10  ◈+66' },
-      { id: 'shield', label: '花星有序拆解仿制', effectSummary: '◈+88  躁动-10  稳步升级', costFaith: 24 },
-      { id: 'sell_parts', label: '倒卖给邻族{F2}换经费', effectSummary: '★+28  分裂+12' },
+      { id: 'sign_pact', label: '赐福撮合两族结盟', effectSummary: '{F1}与{F2}正式结盟、通商补粮 +◈55！' },
+      { id: 'sabotage', label: '暗中挑拨谈崩开战', effectSummary: '使节被逐，两族立刻爆发边境大战 +◈50' },
     ],
   },
-  {
-    id: 'rumor_mill_surge',
-    defaultChoiceId: 'ignore_it',
-    title: '【{F1}与{F2}·毒井流言疯传】',
-    desc: '有人在夜里疯传{F2}往{F1}的水井投了毒，{F1}长矛兵已经堵到边界骂街！',
+  diplo_trade_caravan: {
+    id: 'diplo_trade_caravan',
+    title: '⛵ 跨邦大商队：{F1}满载特产抵境',
+    defaultChoiceId: 'free_trade',
+    desc: '{F1}与{F2}之间的商路日益繁盛，满载谷物、铁具与丝帛的大商队抵达集市！',
     choices: [
-      { id: 'fan_flames', label: '火上浇油促成边境大战', effectSummary: '立刻宣战  分裂+24  ◈+68' },
-      { id: 'fact_check', label: '花星发通告验水辟谣', effectSummary: '分裂-26  躁动-22  停战  ◈+40', costFaith: 18 },
-      { id: 'ignore_it', label: '任流言自由发酵', effectSummary: '★+16  分裂+14  躁动+10' },
+      { id: 'free_trade', label: '免税兴商共享繁荣', effectSummary: '全世 +32🌾、神恩 +30★，拉近联盟关系' },
+      { id: 'tech_exchange', label: '交换锻造工艺图纸', effectSummary: '两族共同获得大额科技演进经验 +◈58' },
     ],
   },
-  {
-    id: 'aurora_omen',
+  diplo_border_marriage: {
+    id: 'diplo_border_marriage',
+    title: '💐 联姻止戈：{F1}与{F2}共议和亲',
+    defaultChoiceId: 'bless_union',
+    desc: '连年对峙令百姓疲惫，两族长老提议以盛大联姻化解世仇！',
+    choices: [
+      { id: 'bless_union', label: '降下祥瑞促成美谈', effectSummary: '停战结盟、全图欢庆，民怨 -18 +◈48' },
+      { id: 'reject_pride', label: '好战派撕毁婚约', effectSummary: '耻辱点燃复仇之火，两族再度宣战 +◈52' },
+    ],
+  },
+  diplo_prophet_omen: {
+    id: 'diplo_prophet_omen',
+    title: '🌠 观星先知：{F1}贤者预言大变局',
+    defaultChoiceId: 'blessing',
+    desc: '{F1}的观星者指着苍穹星轨，预言即将迎来丰收黄金期或一场惊天劫难。',
+    choices: [
+      { id: 'blessing', label: '赐下极光祥瑞印证预言', effectSummary: '天降极光、农田丰产、全世敬畏 +★32' },
+      { id: 'hero_prophecy', label: '点化先知为传奇领袖', effectSummary: '{F1}立刻诞生一名传奇英雄率族前行！' },
+    ],
+  },
+  diplo_harvest_feast: {
+    id: 'diplo_harvest_feast',
+    title: '🌾 五谷丰登：{F1}举办秋收大典',
     defaultChoiceId: 'feast',
-    title: '【极光降临·全皿停战夜】',
-    desc: '罕见的翠绿极光铺满穹顶，正在对峙的{F1}与{F2}士兵不约而同放下了武器。',
+    desc: '今年雨水匀净，{F1}麦浪滚滚，族人燃起巨型篝火载歌载舞！',
     choices: [
-      { id: 'feast', label: '趁机宣布全皿丰收祭', effectSummary: '切极光  停战  全族+28🌾  躁动-34' },
-      { id: 'charge_towers', label: '花星架塔吸收极光能量', effectSummary: '切极光  ◈+105  高产脉冲', costFaith: 26 },
-      { id: 'glacier_rite', label: '碎冰原专属：冰晶极光大典', effectSummary: '免费  雪民+2  全族+25🌾  ◈+88', mapOnly: 'glacier_shatter' },
+      { id: 'feast', label: '与民同庆积蓄粮仓', effectSummary: '{F1}+45🌾、全族欢庆、民怨 -16 +★22' },
+      { id: 'share_feast', label: '邀{F2}共宴结好', effectSummary: '两族共享余粮并缔结盟约 +◈54' },
     ],
   },
-  {
-    id: 'prophet_crab',
-    defaultChoiceId: 'listen_crab',
-    title: '【{F1}海岸爬出预言石蟹】',
-    desc: '一只背壳刻满几何纹路的巨蟹爬上{F1}滩涂，钳子咔哒咔哒在沙地上画出预言。',
+  diplo_war_memorial: {
+    id: 'diplo_war_memorial',
+    title: '🕯 战后立碑：{F1}追悼沙场英灵',
+    defaultChoiceId: 'honor_peace',
+    desc: '硝烟散尽后，{F1}幸存者在焦黑土地上立起石碑，点起长明烛哀悼逝去的亲人。',
     choices: [
-      { id: 'listen_crab', label: '奉为水神记录预言', effectSummary: '◈+56  随机换季  全族+14🌾' },
-      { id: 'cook_crab', label: '直接架锅炖汤救灾', effectSummary: '{F1}+36🌾  ★+18  躁动-12' },
-      { id: 'scan_crab', label: '花星做生物切片分析', effectSummary: '◈+88  孢子怪+1', costFaith: 22 },
+      { id: 'honor_peace', label: '化悲痛为和平誓言', effectSummary: '铭记伤亡、民怨 -20、全世走向珍爱和平 +◈52' },
+      { id: 'vow_vengeance', label: '立下血誓重整军备', effectSummary: '士气与科技跃升，准备下一轮复仇远征 +◈58' },
     ],
   },
-  {
-    id: 'midnight_radio',
-    defaultChoiceId: 'broadcast',
-    title: '【{F1}截获神秘午夜电台】',
-    desc: '{F1}工坊的铁丝网突然像收音机一样响起电流声，低沉重复着一串倒计时。',
+  diplo_sky_crack_whisper: {
+    id: 'diplo_sky_crack_whisper',
+    title: '🔭 望远镜之谜：{F1}学者望见玻璃天幕',
+    defaultChoiceId: 'hide_sky',
+    desc: '进入机械纪元的{F1}学者造出巨型望远镜，惊骇发现星辰之外竟是一层透明圆壁！',
     choices: [
-      { id: 'broadcast', label: '接上喇叭全皿公放', effectSummary: '◈+64  分裂+14  切磁暴' },
-      { id: 'decode_paid', label: '花星架线破译频段', effectSummary: '◈+96  裂纹+1  获高阶灵感', costFaith: 24 },
-      { id: 'mute_radio', label: '拔掉铁丝息事宁人', effectSummary: '躁动-18  ★+16' },
+      { id: 'hide_sky', label: '赐予璀璨星海引导和平启航', effectSummary: '平息猜忌、指向[星海启航]和平结局 +◈95！' },
+      { id: 'tap_glass', label: '敲响天幕展示神威', effectSummary: '声望暴涨 +◈130，但唤醒反叛敌意（民怨 +24，逼近破壁终局！）' },
     ],
   },
-  {
-    id: 'double_sun_lamp',
-    defaultChoiceId: 'cool_lamp',
-    title: '【头顶实验台灯突然加亮】',
-    desc: '双倍强光照得整个培养皿酷热难耐，{F1}的干草屋和麦田已经开始冒焦烟！',
-    choices: [
-      { id: 'solar_rush', label: '趁强光拼命催产抢收', effectSummary: '升温+14°C  全族+16🌾  ◈+66  小心起火' },
-      { id: 'cool_lamp', label: '花星装上遮光散热罩', effectSummary: '降温-12°C  扑灭火苗  躁动-18  ◈+46', costFaith: 18 },
-      { id: 'mirror_war', label: '让{F1}拿铜镜反光灼烧{F2}', effectSummary: '引爆战火与小火  ◈+62  分裂+18' },
-    ],
-  },
-  {
-    id: 'relic_auction',
-    defaultChoiceId: 'auction',
-    title: '【{F1}挖出古文明遗物箱】',
-    desc: '{F1}农民犁地时刨出一只金属遗物箱，里面装着种子、古刃和发光电池。',
-    choices: [
-      { id: 'auction', label: '分给各族竞拍充实国库', effectSummary: '★+32  全族+18🌾  分裂+10' },
-      { id: 'buy_all', label: '花星全套买回实验室', effectSummary: '◈+98  诞生高级变异体', costFaith: 26 },
-      { id: 'museum', label: '立起公共博物馆安民', effectSummary: '躁动-22  ◈+48  ★+12' },
-    ],
-  },
-  {
-    id: 'cyber_bug',
-    defaultChoiceId: 'patch',
-    title: '【{F1}义体出现集体卡顿】',
-    desc: '{F1}刚改造完的义体战士突然集体原地转圈，嘴里不停复读昨天的战报。',
-    choices: [
-      { id: 'reboot', label: '落雷重启以毒攻毒', effectSummary: '电弧行者+2  ◈+62  分裂+10' },
-      { id: 'patch', label: '花星推送热修复补丁', effectSummary: '义体+1  ◈+90  躁动-14', costFaith: 22 },
-      { id: 'feature', label: '宣称这是仪式舞蹈糊弄过去', effectSummary: '★+22  躁动+14' },
-    ],
-  },
-  {
-    id: 'cold_snap_tea',
-    defaultChoiceId: 'tea_house',
-    title: '【寒夜篝火取暖危机】',
-    desc: '入夜温度骤降，{F1}柴火见底，老弱居民瑟瑟发抖，连守夜哨兵都想溜回屋。',
-    choices: [
-      { id: 'tea_house', label: '添柴煮热麦粥暖全族', effectSummary: '升温+8°C  躁动-22  {F1}+22🌾' },
-      { id: 'ice_sculpt', label: '让雪民带队就地建冰堡', effectSummary: '雪民+1  降温-8°C  ◈+56' },
-      { id: 'grant_heater', label: '花星配发微型暖炉', effectSummary: '全族+24🌾  ★+10  ◈+74', costFaith: 20 },
-    ],
-  },
-  {
-    id: 'glass_condensation',
-    defaultChoiceId: 'collect_dew',
-    title: '【玻璃穹顶凝结巨型水珠】',
-    desc: '冷热对流让穹顶聚起一滴晶莹大水珠，正悬在{F1}干渴的农田正上方摇摇欲坠！',
-    choices: [
-      { id: 'collect_dew', label: '精准滴落灌溉{F1}农田', effectSummary: '{F1}+38🌾  扑灭火源  新垦农田  ◈+40' },
-      { id: 'prism', label: '借水珠折射虹光开化民智', effectSummary: '◈+62  切极光  躁动-14' },
-      { id: 'wipe_lid', label: '花星擦净镜盖做高精度观测', effectSummary: '◈+92  皿体+10%  雾霾清零', costFaith: 22 },
-    ],
-  },
-];
+};
 
-export const EVENT_BY_ID: Record<DishEventId, DishEventConfig> = EVENTS.reduce(
-  (acc, ev) => {
-    acc[ev.id] = ev;
-    return acc;
-  },
-  {} as Record<DishEventId, DishEventConfig>,
-);
+function bindNames(text: string, mapId: MapId, primary?: FactionId, secondary?: FactionId): string {
+  const cfg = MAP_BY_ID[mapId];
+  const f1 = cfg.factions.find((f) => f.id === primary)?.name ?? cfg.factions[0]?.name ?? '北境部';
+  const f2 =
+    cfg.factions.find((f) => f.id === secondary && f.id !== primary)?.name ??
+    cfg.factions.find((f) => f.id !== primary)?.name ??
+    cfg.factions[1]?.name ??
+    '邻邦';
+  return text.replace(/\{F1\}/g, f1).replace(/\{F2\}/g, f2);
+}
 
-/**
- * 动态把 {F1}/{F2} 替换成当前地图里真实存在的族群名，让每条突发事件和场上实况一一对应。
- */
 export function resolveEventView(
-  evId: DishEventId,
+  eventId: DishEventId,
   mapId: MapId,
-  primaryFaction?: FactionId,
-  secondaryFaction?: FactionId,
+  primary?: FactionId,
+  secondary?: FactionId,
 ): ResolvedEventView {
-  const cfg = EVENT_BY_ID[evId];
-  const mapCfg = MAP_BY_ID[mapId];
-  const f1Info = mapCfg.factions.find((f) => f.id === primaryFaction) ?? mapCfg.factions[0];
-  const f2Info =
-    mapCfg.factions.find((f) => f.id === secondaryFaction && f.id !== f1Info.id) ??
-    mapCfg.factions.find((f) => f.id !== f1Info.id) ??
-    f1Info;
-
-  const sub = (s: string): string => s.replace(/\{F1\}/g, f1Info.name).replace(/\{F2\}/g, f2Info.name);
+  const cfg = DISH_EVENTS[eventId];
+  const visibleChoices = cfg.choices
+    .filter((c) => !c.mapOnly || c.mapOnly === mapId)
+    .map((c) => ({
+      ...c,
+      label: bindNames(c.label, mapId, primary, secondary),
+      effectSummary: bindNames(c.effectSummary, mapId, primary, secondary),
+    }));
   const rawTwist = cfg.mapTwists?.[mapId];
-
   return {
     id: cfg.id,
-    title: sub(cfg.title),
-    desc: sub(cfg.desc),
+    title: bindNames(cfg.title, mapId, primary, secondary),
+    desc: bindNames(cfg.desc, mapId, primary, secondary),
     chainLabel: cfg.chainLabel,
-    mapTwist: rawTwist ? sub(rawTwist) : undefined,
-    primaryFaction: f1Info.id,
-    secondaryFaction: f2Info.id,
-    choices: cfg.choices
-      .filter((c) => !c.mapOnly || c.mapOnly === mapId)
-      .map((c) => ({
-        ...c,
-        label: sub(c.label),
-        effectSummary: sub(c.effectSummary),
-      })),
+    mapTwist: rawTwist ? bindNames(rawTwist, mapId, primary, secondary) : undefined,
+    primaryFaction: primary,
+    secondaryFaction: secondary,
+    choices: visibleChoices,
   };
 }
 
-export interface EventOutcomeContext {
-  mapId: MapId;
-  primaryFaction: FactionId;
-  secondaryFaction: FactionId;
-  yieldMult: number;
-  addFaith: (n: number) => void;
-  addEntropy: (n: number) => void;
-  addFood: (faction: FactionId | 'all', amount: number) => void;
-  addFlag: (flag: StoryFlag) => void;
-  queueFollowup: (eventId: DishEventId, delaySec: number, reason: string) => void;
-  spawnCitizen: (m: MutationType, count?: number, faction?: FactionId) => void;
-  mutateAny: (from: MutationType | null, to: MutationType, count: number) => void;
-  spawnBuilding: (
-    b: 'farm' | 'watchtower' | 'refinery' | 'totem' | 'ppt_tower' | 'furnace' | 'crater' | 'cyber_spire' | 'spore_hive',
-    faction?: FactionId,
-  ) => void;
-  setWeather: (w: WeatherType) => void;
-  shiftTemp: (delta: number) => void;
-  shiftRad: (delta: number) => void;
-  shiftUnrest: (delta: number) => void;
-  shiftSchism: (delta: number) => void;
-  shiftSmog: (delta: number) => void;
-  shiftIntegrity: (delta: number) => void;
-  addCracks: (n: number) => void;
-  setPieTimer: (sec: number) => void;
-  startWar: (attacker: FactionId, defender: FactionId, reason: string) => void;
-  stopWar: () => void;
-  curePlague: (grantImmunity: boolean) => void;
-  sparkPlague: (faction: FactionId, count: number) => void;
-  extinguishAllFires: () => void;
-  igniteWildfire: (faction: FactionId, count: number) => void;
-  pacifyRiots: () => void;
-  launchRaids: () => void;
-  shiftSeason: () => void;
-  playThunder: () => void;
-  unlockAch: (
-    id: 'flesh_beta' | 'cold_adapted' | 'no_vacation_after_death' | 'decent_cooling' | 'mushroom_dish' | 'draw_first' | 'rumor_faster',
-  ) => void;
-}
+export function resolveDishEventOutcome(
+  eventId: DishEventId,
+  choiceId: string,
+  mapId: MapId,
+  primary: FactionId = 'alpha',
+  secondary: FactionId = 'beta',
+): EventOutcomeContext {
+  const out: EventOutcomeContext = {
+    faithDelta: 0,
+    entropyDelta: 24,
+    tempDelta: 0,
+    radDelta: 0,
+    unrestDelta: 0,
+    schismDelta: 0,
+    logLine: '历史翻过了新的一页。',
+  };
+  const f1Name = MAP_BY_ID[mapId].factions.find((f) => f.id === primary)?.name ?? '主族';
+  const f2Name = MAP_BY_ID[mapId].factions.find((f) => f.id === secondary)?.name ?? '邻邦';
 
-/**
- * 100% 强类型对应的事件结算器（覆盖全部 6 个实时危机事件 + 30 个剧情链/地貌事件）。
- */
-export function applyEventChoice(evId: DishEventId, choiceId: string, ctx: EventOutcomeContext): string {
-  const e = (n: number): number => Math.round(n * ctx.yieldMult);
-  const m = ctx.mapId;
-  const f1 = ctx.primaryFaction;
-  const f2 = ctx.secondaryFaction;
-
-  switch (evId) {
-    // =========================================================================
-    // 6 实时局势危机事件
-    // =========================================================================
+  switch (eventId) {
     case 'crisis_famine_raid':
       if (choiceId === 'drop_grain') {
-        ctx.addFood(f1, 52);
-        ctx.spawnBuilding('farm', f1);
-        ctx.shiftUnrest(-22);
-        ctx.addFaith(12);
-        ctx.addEntropy(e(36));
-        return '神粮与新麦田稳住了粮荒，饥民欢呼跪拜，危机解除！';
+        out.faithDelta = -12;
+        out.entropyDelta = 34;
+        out.unrestDelta = -18;
+        out.addFood = { faction: primary, amount: 45 };
+        out.logLine = `你降下神粮救济${f1Name}，饥荒与兵戈一并化解。`;
+      } else if (choiceId === 'raid_neighbor') {
+        out.entropyDelta = 38;
+        out.schismDelta = 16;
+        out.startWar = { attacker: primary, defender: secondary, reason: '饥荒抢粮' };
+        out.logLine = `${f1Name}饥民拔矛越境，向${f2Name}发起抢粮大战！`;
+      } else {
+        out.unrestDelta = 12;
+        out.entropyDelta = 18;
+        out.logLine = `${f1Name}在苦熬饥荒，田野一片枯黄。`;
       }
-      if (choiceId === 'arm_raid') {
-        ctx.addFaith(14);
-        ctx.addEntropy(e(58));
-        ctx.shiftSchism(20);
-        ctx.startWar(f1, f2, '抢粮大战');
-        ctx.launchRaids();
-        return '火把点燃了饥民怒火！全面抢粮战争瞬间打响！';
-      }
-      ctx.shiftUnrest(16);
-      ctx.shiftSchism(14);
-      ctx.addFood(f1, -10);
-      return '你袖手旁观，粮荒继续吞噬虚弱的族人。';
+      break;
 
     case 'crisis_plague_outbreak':
-      if (choiceId === 'drop_cure') {
-        ctx.curePlague(true);
-        ctx.addEntropy(e(72));
-        ctx.shiftUnrest(-14);
-        return '定向抗体清零瘟疫，幸存居民获得永久免疫！';
+      if (choiceId === 'heal') {
+        out.faithDelta = -14;
+        out.entropyDelta = 46;
+        out.unrestDelta = -18;
+        out.curePlague = true;
+        out.triggerComboName = '💉 圣泉驱疫';
+        out.triggerComboColor = '#2dd4bf';
+        out.logLine = '圣泉洗净全世疫毒，幸存部落尽获抗体！';
+      } else if (choiceId === 'quarantine') {
+        out.faithDelta = 14;
+        out.entropyDelta = 30;
+        out.unrestDelta = 12;
+        out.logLine = `${f1Name}封城自保，疫势稍缓但城内怨气升腾。`;
+      } else {
+        out.entropyDelta = 35;
+        out.logLine = '绿雾继续在城邦游走，等待强健者生出抗体。';
       }
-      if (choiceId === 'quarantine_burn') {
-        ctx.curePlague(false);
-        ctx.igniteWildfire(f1, 1);
-        ctx.shiftUnrest(16);
-        ctx.addEntropy(e(42));
-        return '焦土隔离斩断了传染链，但原地冒起了需要留意的火苗。';
-      }
-      ctx.sparkPlague(f1, 2);
-      ctx.mutateAny('primitive', 'mutant', 1);
-      ctx.addEntropy(e(34));
-      return '瘟疫继续肆虐，个别顽强者开始朝耐毒孢子方向异变。';
+      break;
 
     case 'crisis_border_war':
-      if (choiceId === 'arm_attacker') {
-        ctx.spawnBuilding('watchtower', f1);
-        ctx.addEntropy(e(78));
-        ctx.shiftSchism(16);
-        ctx.startWar(f1, f2, '铁矛征服战');
-        ctx.launchRaids();
-        return '精良铁矛装备到位！攻势升级，邻族地盘岌岌可危！';
+      if (choiceId === 'back_attacker') {
+        out.entropyDelta = 46;
+        out.addFood = { faction: primary, amount: 26 };
+        out.advanceTech = { faction: primary, xp: 30 };
+        out.startWar = { attacker: primary, defender: secondary, reason: '神明助威决战' };
+        out.logLine = `${f1Name}获神赐兵甲，举旗猛攻${f2Name}！`;
+      } else if (choiceId === 'mediate') {
+        out.faithDelta = -14;
+        out.entropyDelta = 42;
+        out.schismDelta = -22;
+        out.unrestDelta = -14;
+        out.stopWar = true;
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `神谕止戈！${f1Name}与${f2Name}放下刀兵缔结和平盟约！`;
+      } else {
+        out.entropyDelta = 52;
+        out.schismDelta = 14;
+        out.logLine = '两军血战边境，刀光与箭雨映红整片大陆！';
       }
-      if (choiceId === 'ceasefire') {
-        ctx.stopWar();
-        ctx.setWeather('aurora');
-        ctx.addFood(f1, 22);
-        ctx.addFood(f2, 22);
-        ctx.shiftUnrest(-24);
-        ctx.shiftSchism(-20);
-        ctx.addEntropy(e(45));
-        return '极光压住了剑拔弩张的杀气，双族暂且停火休养！';
-      }
-      ctx.addFaith(12);
-      ctx.shiftSchism(14);
-      ctx.startWar(f1, f2, '边境血战');
-      ctx.launchRaids();
-      return '你冷眼观战，两族杀红了眼，战火愈演愈烈！';
+      break;
 
     case 'crisis_wildfire_panic':
-      if (choiceId === 'rain_save') {
-        ctx.extinguishAllFires();
-        ctx.addFood(f1, 28);
-        ctx.spawnBuilding('farm', f1);
-        ctx.shiftTemp(-7);
-        ctx.addEntropy(e(46));
-        ctx.unlockAch('decent_cooling');
-        return '倾盆甘霖浇灭全皿山火，烧焦的土地重新抽芽！';
+      if (choiceId === 'rain') {
+        out.faithDelta = -12;
+        out.entropyDelta = 40;
+        out.tempDelta = -6;
+        out.extinguishAllFires = true;
+        out.addFood = { faction: 'all', amount: 28 };
+        out.logLine = '大雨倾盆浇灭山火，草木灰肥沃了整片农田！';
+      } else if (choiceId === 'firebreak') {
+        out.entropyDelta = 42;
+        out.extinguishAllFires = true;
+        out.advanceTech = { faction: primary, xp: 35 };
+        out.logLine = `${f1Name}开渠截火并收焦炭入炉，锻造技艺大进！`;
+      } else {
+        out.tempDelta = 6;
+        out.entropyDelta = 34;
+        out.igniteWildfire = { faction: primary };
+        out.logLine = '山火借风势席卷林野，滚滚浓烟遮蔽天空！';
       }
-      if (choiceId === 'firebreak') {
-        ctx.extinguishAllFires();
-        ctx.shiftUnrest(14);
-        ctx.addEntropy(e(36));
-        return '紧急拆房挖出防火带挡住火势，但居民心疼不已。';
-      }
-      ctx.igniteWildfire(f1, 2);
-      ctx.shiftTemp(8);
-      ctx.shiftUnrest(12);
-      return '烈风助长山火连片蔓延，农田与木屋正陷入火海！';
+      break;
 
     case 'crisis_hero_coronation':
-      if (choiceId === 'bless_hero') {
-        ctx.spawnBuilding('watchtower', f1);
-        ctx.spawnBuilding('farm', f1);
-        ctx.addEntropy(e(88));
-        ctx.addFaith(12);
-        return '大英雄加冕建塔扩田，全族进入黄金上升期！';
+      if (choiceId === 'conqueror') {
+        out.entropyDelta = 56;
+        out.schismDelta = 16;
+        out.startWar = { attacker: primary, defender: secondary, reason: '英雄东征一统' };
+        out.logLine = `${f1Name}传奇统帅剑指${f2Name}，大军浩荡出征！`;
+      } else if (choiceId === 'alliance_king') {
+        out.entropyDelta = 50;
+        out.unrestDelta = -18;
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `${f1Name}英杰以仁德服人，与${f2Name}共立黄金盟约！`;
+      } else {
+        out.faithDelta = 24;
+        out.entropyDelta = 45;
+        out.unrestDelta = -20;
+        out.addFood = { faction: 'all', amount: 24 };
+        out.advanceTech = { faction: primary, xp: 30 };
+        out.logLine = `${f1Name}贤王颁行新政，民安粮足、声望大涨！`;
       }
-      if (choiceId === 'humble_hero') {
-        ctx.addFaith(26);
-        ctx.shiftSchism(-14);
-        ctx.addEntropy(e(35));
-        return '你借机收走丰厚供奉，暂且压住了一族独大的野心。';
-      }
-      ctx.addEntropy(e(55));
-      ctx.startWar(f1, f2, '英雄征服战');
-      ctx.launchRaids();
-      return '大英雄拔矛一呼，率领大军跨界北伐！';
+      break;
 
     case 'crisis_civil_riot':
-      if (choiceId === 'appease_bread') {
-        ctx.pacifyRiots();
-        ctx.shiftUnrest(-40);
-        ctx.addFood(f1, 32);
-        ctx.addEntropy(e(44));
-        return '发粮减负瞬间瓦解起义，街道重归秩序！';
+      if (choiceId === 'concede') {
+        out.faithDelta = -14;
+        out.entropyDelta = 34;
+        out.unrestDelta = -28;
+        out.pacifyRiots = true;
+        out.addFood = { faction: primary, amount: 32 };
+        out.logLine = `开仓放粮平息了${f1Name}的火把暴乱。`;
+      } else if (choiceId === 'reform') {
+        out.entropyDelta = 42;
+        out.unrestDelta = -18;
+        out.pacifyRiots = true;
+        out.advanceTech = { faction: primary, xp: 36 };
+        out.logLine = `${f1Name}立宪改制，动荡化作制度与技艺的飞跃！`;
+      } else {
+        out.entropyDelta = 44;
+        out.schismDelta = 14;
+        out.sparkRebels = { faction: primary };
+        out.logLine = '铁腕镇压虽暂保城门，却逼出了黑红叛军！';
       }
-      if (choiceId === 'thunder_crackdown') {
-        ctx.pacifyRiots();
-        ctx.playThunder();
-        ctx.addEntropy(e(62));
-        ctx.shiftSchism(18);
-        ctx.addCracks(1);
-        return '惊雷驱散了火把人群，但裂痕与怨恨转入地下。';
-      }
-      ctx.addEntropy(e(52));
-      ctx.shiftUnrest(14);
-      ctx.igniteWildfire(f1, 1);
-      return '起义军点燃了工坊火把，混乱里倒也迸出新制度的火苗。';
+      break;
 
-    // =========================================================================
-    // Chain 1: Meteor
-    // =========================================================================
-    case 'metal_shard':
-      if (choiceId === 'worship') {
-        ctx.addFaith(18);
-        ctx.shiftSchism(16);
-        ctx.addFlag('meteor_cult');
-        ctx.queueFollowup('chain_relic_schism', 55, '因封陨铁为圣物引发续章');
-        return '陨铁被供上神坛！邻族眼红不已，后续将爆发【圣物争夺战】。';
+    case 'crisis_overpopulation':
+      if (choiceId === 'new_farms') {
+        out.faithDelta = -14;
+        out.entropyDelta = 36;
+        out.unrestDelta = -18;
+        out.addFood = { faction: primary, amount: 36 };
+        out.buildStructure = { faction: primary, type: 'farm' };
+        out.logLine = `神赐良田缓解了${f1Name}的人口拥挤！`;
+      } else if (choiceId === 'split_rebel') {
+        out.entropyDelta = 44;
+        out.sparkRebels = { faction: primary };
+        out.logLine = `${f1Name}过剩青年另举大旗，割据自立！`;
+      } else {
+        out.entropyDelta = 48;
+        out.startWar = { attacker: primary, defender: secondary, reason: '人口膨胀抢地' };
+        out.logLine = `${f1Name}因地窄人稠，悍然向${f2Name}发动扩土战争！`;
       }
-      if (choiceId === 'study') {
-        ctx.addFlag('meteor_lab');
-        ctx.queueFollowup('chain_orbital_signal', 62, '化验陨铁唤醒天外电波');
-        if (m === 'volcanic_rift') {
-          ctx.addEntropy(e(85));
-          ctx.spawnCitizen('cyborg', 1, f1);
-          ctx.unlockAch('flesh_beta');
-          return '火山熔岩热炼出首批赛博义体！◈+85，续章【天外信号】即将到来。';
-        }
-        if (m === 'fungal_network') {
-          ctx.addEntropy(e(66));
-          ctx.spawnBuilding('spore_hive', f1);
-          ctx.unlockAch('mushroom_dish');
-          return '荧光菌丝裹住陨铁长出新菌巢！◈+66。';
-        }
-        if (m === 'ring_atoll') {
-          ctx.addEntropy(e(76));
-          ctx.setWeather('mag_storm');
-          return '陨铁沉入泻湖引发电磁风暴！◈+76。';
-        }
-        ctx.addEntropy(e(52));
-        ctx.spawnCitizen('arc', 1, f1);
-        return '铁匠敲出带电火花，诞生电弧行者！后续将触发【天外信号】。';
-      }
-      ctx.addEntropy(e(84));
-      ctx.shiftRad(-12);
-      return '陨铁被安全封装成科研样本，高额熵值稳稳到账！';
+      break;
 
-    case 'chain_relic_schism':
-      if (choiceId === 'split_relic') {
-        ctx.shiftSchism(-18);
-        ctx.addEntropy(e(58));
-        ctx.addFood(f1, 18);
-        ctx.addFood(f2, 18);
-        ctx.queueFollowup('chain_orbital_signal', 58, '切开陨铁暴露发射核');
-        return '切开陨铁平分后，断面居然露出蓝光发射核！';
+    case 'crisis_unification_coronation':
+      out.addStoryFlag = 'empire_crowned';
+      if (choiceId === 'benevolent') {
+        out.entropyDelta = 85;
+        out.unrestDelta = -26;
+        out.addFood = { faction: primary, amount: 50 };
+        out.buildStructure = { faction: primary, type: 'monolith' };
+        out.logLine = `${f1Name}登基行仁政、竖盛世碑，全图礼花齐鸣！`;
+      } else {
+        out.entropyDelta = 115;
+        out.unrestDelta = 22;
+        out.advanceTech = { faction: primary, xp: 60 };
+        out.logLine = `${f1Name}推行严酷集权强推科技，盛世之下暗流涌动！`;
       }
-      if (choiceId === 'back_crusade') {
-        ctx.shiftSchism(24);
-        ctx.addEntropy(e(88));
-        ctx.startWar(f1, f2, '圣物圣战');
-        ctx.launchRaids();
-        ctx.queueFollowup('chain_orbital_signal', 55, '战火震醒陨铁核心');
-        return '圣物争夺战全面爆发！剧烈震动唤醒了陨铁核心。';
-      }
-      ctx.shiftUnrest(-22);
-      ctx.addEntropy(e(68));
-      return '你没收了陨铁，两族气鼓鼓地退回各自地盘。';
+      break;
 
-    case 'chain_orbital_signal':
+    case 'crisis_rebel_secession':
+      if (choiceId === 'grant_federal') {
+        out.faithDelta = -18;
+        out.entropyDelta = 64;
+        out.unrestDelta = -28;
+        out.stopWar = true;
+        out.pacifyRiots = true;
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `帝国让步改制诸族联邦，${f1Name}与${f2Name}握手言和！`;
+      } else {
+        out.entropyDelta = 75;
+        out.schismDelta = 20;
+        out.startWar = { attacker: secondary, defender: primary, reason: '裂土叛乱内战' };
+        out.logLine = `${f2Name}黑红叛军直扑皇城，全面平叛内战打响！`;
+      }
+      break;
+
+    case 'crisis_earthquake_omen':
+      if (choiceId === 'stabilize') {
+        out.faithDelta = -16;
+        out.entropyDelta = 40;
+        out.unrestDelta = -10;
+        out.logLine = '你的神力稳住了剧烈错动的板块，城邦毫发无损！';
+      } else {
+        out.entropyDelta = 62;
+        out.triggerQuake = { faction: primary };
+        out.queueEvent = { eventId: 'disc_gold_vein', delaySec: 20, reason: '地震撕裂地层露出矿脉' };
+        out.logLine = '大地震撕裂山川！碎岩深处隐约透出奇异金光…';
+      }
+      break;
+
+    case 'crisis_tsunami_surge':
+      if (choiceId === 'evacuate') {
+        out.faithDelta = -12;
+        out.entropyDelta = 48;
+        out.triggerTsunami = true;
+        out.unrestDelta = -8;
+        out.logLine = '你提前示警避难，海啸重塑了海岸线却保住了火种！';
+      } else {
+        out.entropyDelta = 65;
+        out.triggerTsunami = true;
+        out.addFood = { faction: 'all', amount: 25 };
+        out.logLine = '滔天白浪吞没低洼滩涂，退潮后留下肥沃海泥！';
+      }
+      break;
+
+    // ---- Discovery & Evolution Chains ----
+    case 'disc_gold_vein':
+      out.unlockAchievement = 'gold_vein_choice';
+      if (choiceId === 'mint_coin') {
+        out.faithDelta = 38;
+        out.entropyDelta = 60;
+        out.addStoryFlag = 'gold_trade';
+        out.queueEvent = { eventId: 'disc_gold_aftermath', delaySec: 34, reason: '黄金商潮引来觊觎' };
+        out.triggerComboName = '✨ 黄金铸币潮';
+        out.triggerComboColor = '#facc15';
+        out.logLine = `${f1Name}铸造金币通商四海，财富滚滚而来！`;
+      } else if (choiceId === 'gold_wonder') {
+        out.entropyDelta = 78;
+        out.unrestDelta = 14;
+        out.addStoryFlag = 'gold_wonder';
+        out.buildStructure = { faction: primary, type: 'totem' };
+        out.queueEvent = { eventId: 'disc_gold_aftermath', delaySec: 36, reason: '金殿劳役风波' };
+        out.logLine = `${f1Name}以万两黄金立起圣殿，气势恢宏！`;
+      } else {
+        out.entropyDelta = 52;
+        out.unrestDelta = -15;
+        out.addStoryFlag = 'gold_alliance';
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `${f1Name}慷慨分金，与${f2Name}立下黄金盟约！`;
+      }
+      break;
+
+    case 'disc_gold_aftermath':
+      if (choiceId === 'gold_charter') {
+        out.faithDelta = 48;
+        out.entropyDelta = 68;
+        out.unrestDelta = -14;
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `${f1Name}与${f2Name}共设万邦金库，步入和平商业盛世！`;
+      } else {
+        out.entropyDelta = 82;
+        out.advanceTech = { faction: primary, xp: 55, forceMinStage: 1 };
+        out.startWar = { attacker: secondary, defender: primary, reason: '黄金矿脉争夺战' };
+        out.logLine = `${f2Name}眼红金脉悍然兴兵，${f1Name}以黄金铸甲迎战！`;
+      }
+      break;
+
+    case 'disc_black_gold_oil':
+      out.unlockAchievement = 'black_gold_rush';
+      if (choiceId === 'ignite_steam') {
+        out.entropyDelta = 96;
+        out.tempDelta = 4;
+        out.addStoryFlag = 'oil_steam';
+        out.advanceTech = { faction: primary, xp: 85, forceMinStage: 2 };
+        out.buildStructure = { faction: primary, type: 'refinery' };
+        out.mutateArea = { faction: primary, to: 'oil_worker', count: 3 };
+        out.queueEvent = { eventId: 'disc_steam_smoke', delaySec: 38, reason: '蒸汽工业向机械跃进' };
+        out.triggerComboName = '⚙ 蒸汽工业革命';
+        out.triggerComboColor = '#fb923c';
+        out.logLine = `${f1Name}点燃黑金蒸汽炉，一举跨入【蒸汽黑金】时代！`;
+      } else if (choiceId === 'black_fire_arms') {
+        out.entropyDelta = 86;
+        out.schismDelta = 16;
+        out.addStoryFlag = 'oil_weapons';
+        out.advanceTech = { faction: primary, xp: 65, forceMinStage: 2 };
+        out.startWar = { attacker: primary, defender: secondary, reason: '黑火军备远征' };
+        out.logLine = `${f1Name}以黑金炼制火器，向${f2Name}发动降维征服！`;
+      } else {
+        out.faithDelta = 28;
+        out.entropyDelta = 48;
+        out.unrestDelta = -12;
+        out.addStoryFlag = 'oil_sealed';
+        out.addFood = { faction: primary, amount: 45 };
+        out.logLine = `${f1Name}封存黑金油井，守住了碧水良田！`;
+      }
+      break;
+
+    case 'disc_steam_smoke':
+      if (choiceId === 'mech_leap') {
+        out.entropyDelta = 125;
+        out.advanceTech = { faction: primary, xp: 110, forceMinStage: 3 };
+        out.buildStructure = { faction: primary, type: 'cyber_spire' };
+        out.mutateArea = { faction: primary, to: 'cyborg', count: 2 };
+        out.triggerComboName = '🤖 机械纪元觉醒';
+        out.triggerComboColor = '#38bdf8';
+        out.logLine = `${f1Name}冲破齿轮极限，正式步入【机械星海】纪元！`;
+      } else {
+        out.entropyDelta = 88;
+        out.unrestDelta = -16;
+        out.addFood = { faction: 'all', amount: 35 };
+        out.setWeather = 'aurora';
+        out.logLine = `${f1Name}发明清洁蒸汽机，碧空如洗、民生兴旺！`;
+      }
+      break;
+
+    case 'disc_ancient_mech':
       if (choiceId === 'decode') {
-        ctx.addEntropy(e(165));
-        ctx.spawnCitizen('cyborg', 2, f1);
-        ctx.spawnBuilding('cyber_spire', f1);
-        ctx.unlockAch('flesh_beta');
-        return '破译成功！霓虹尖塔拔地而起，文明认知飞跃！';
+        out.entropyDelta = 92;
+        out.addStoryFlag = 'relic_decoded';
+        out.advanceTech = { faction: primary, xp: 90, forceMinStage: 2 };
+        out.mutateArea = { faction: primary, to: 'cyborg', count: 1 };
+        out.logLine = `${f1Name}破译史前机械核心，工艺瞬间跨越数百年！`;
+      } else {
+        out.faithDelta = 42;
+        out.entropyDelta = 52;
+        out.addStoryFlag = 'relic_worshipped';
+        out.buildStructure = { faction: primary, type: 'totem' };
+        out.logLine = `${f1Name}将史前巨械尊为天启神像，香火鼎盛！`;
       }
-      if (choiceId === 'amplify') {
-        ctx.addEntropy(e(120));
-        ctx.setWeather('mag_storm');
-        ctx.addCracks(1);
-        return '磁暴席卷全皿，玻璃边缘咔嗒震出一道细裂纹！';
-      }
-      ctx.shiftIntegrity(18);
-      ctx.addFaith(24);
-      ctx.shiftUnrest(-24);
-      return '砸碎了发射器，培养皿恢复平静并修复了不少完整度。';
+      break;
 
-    // =========================================================================
-    // Chain 2: Workers & Ghost Union
-    // =========================================================================
-    case 'worker_petition':
-      if (choiceId === 'grant') {
-        ctx.shiftUnrest(-32);
-        ctx.addFood(f1, 26);
-        ctx.addEntropy(e(34));
-        return '发粮加轮休，工匠们心满意足地回到工坊。';
+    case 'disc_iron_meteor':
+      if (choiceId === 'forge_iron') {
+        out.entropyDelta = 68;
+        out.advanceTech = { faction: primary, xp: 75, forceMinStage: 1 };
+        out.buildStructure = { faction: primary, type: 'refinery' };
+        out.logLine = `${f1Name}以星辰陨铁开炉铸兵，正式跨入【铁器城邦】！`;
+      } else {
+        out.entropyDelta = 58;
+        out.addFood = { faction: 'all', amount: 32 };
+        out.advanceTech = { faction: 'all', xp: 45, forceMinStage: 1 };
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `${f1Name}与${f2Name}共享陨铁锻艺，两邦携手共进！`;
       }
-      if (choiceId === 'atoll_port') {
-        ctx.shiftUnrest(-25);
-        ctx.addEntropy(e(84));
-        ctx.addFood('all', 18);
-        ctx.launchRaids();
-        return '环礁免税港大开！货船满载口粮往来，抗议就地解散！';
-      }
-      if (choiceId === 'speedup') {
-        ctx.addEntropy(e(62));
-        ctx.mutateAny('oil_worker', 'ghost', 1);
-        ctx.shiftUnrest(16);
-        ctx.unlockAch('no_vacation_after_death');
-        ctx.addFlag('workers_ignored');
-        ctx.queueFollowup('union_strike', 58, '强行催工埋下罢工火种');
-        return '效率猛涨，但一名累倒的工匠化作了幽灵；续章【大罢工】正在酝酿。';
-      }
-      ctx.addEntropy(e(38));
-      ctx.shiftUnrest(m === 'volcanic_rift' ? 30 : 20);
-      ctx.addFlag('workers_ignored');
-      ctx.queueFollowup('union_strike', 55, '无视请愿引发总爆发');
-      return m === 'volcanic_rift' ? '火山高温里无视请愿，怒气瞬间翻倍！' : '抗议者举着木牌散去，怨气继续发酵。';
+      break;
 
-    case 'union_strike':
-      if (choiceId === 'pay_bonus') {
-        ctx.shiftUnrest(-42);
-        ctx.addFood('all', 24);
-        ctx.setPieTimer(24);
-        ctx.addEntropy(e(44));
-        return '真金白银配口粮果然管用，全皿迅速复工！';
+    case 'disc_ancient_codex':
+      if (choiceId === 'war_codex') {
+        out.entropyDelta = 64;
+        out.spawnHero = { faction: primary };
+        out.logLine = `${f1Name}悟透古碑兵法，一位乱世将星横空出世！`;
+      } else {
+        out.faithDelta = 32;
+        out.entropyDelta = 56;
+        out.unrestDelta = -22;
+        out.logLine = `${f1Name}颁行远古仁政法典，四海民风顿然清朗！`;
       }
-      if (choiceId === 'lava_bonus') {
-        ctx.shiftUnrest(-28);
-        ctx.addEntropy(e(78));
-        return '火山地热券零成本化解了全皿大罢工！';
-      }
-      if (choiceId === 'ghost_scab') {
-        ctx.spawnCitizen('ghost', 2, f1);
-        ctx.addEntropy(e(62));
-        ctx.shiftUnrest(24);
-        ctx.unlockAch('no_vacation_after_death');
-        ctx.addFlag('ghost_union');
-        ctx.queueFollowup('chain_ghost_boardroom', 56, '夜班幽灵顺势接管产线');
-        return '幽灵顶班效率惊人，但它们正筹备【幽灵董事会】！';
-      }
-      ctx.playThunder();
-      ctx.addEntropy(e(66));
-      ctx.shiftSchism(18);
-      ctx.addCracks(1);
-      return '一道惊雷劈碎广场，罢工被迫中止但裂痕加深。';
+      break;
 
-    case 'chain_ghost_boardroom':
-      if (choiceId === 'sign_ghost') {
-        ctx.spawnBuilding('furnace', f1);
-        ctx.spawnCitizen('ghost', 3, f1);
-        ctx.addEntropy(e(115));
-        ctx.unlockAch('no_vacation_after_death');
-        return '幽灵董事会正式掌管夜班！幽灵熔炉拔地而起。';
+    case 'disc_sacred_spring':
+      if (choiceId === 'drink_spring') {
+        out.entropyDelta = 52;
+        out.curePlague = true;
+        out.addFood = { faction: primary, amount: 44 };
+        out.buildStructure = { faction: primary, type: 'farm' };
+        out.logLine = `治愈灵泉滋养${f1Name}，田野翠绿、百病全消！`;
+      } else {
+        out.faithDelta = 36;
+        out.entropyDelta = 48;
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `诸族共赴${f1Name}灵泉朝圣，借泉水立盟通好！`;
       }
-      if (choiceId === 'buyout') {
-        ctx.shiftUnrest(-100);
-        ctx.addEntropy(e(148));
-        return '高价买断股权，活人重掌产线，全皿一片祥和！';
-      }
-      ctx.addFaith(28);
-      ctx.shiftSchism(-20);
-      ctx.shiftTemp(8);
-      return '强光驱散幽灵，各族松了口气并献上大量信仰。';
+      break;
 
-    // =========================================================================
-    // Chain 3: Spore Awakening
-    // =========================================================================
-    case 'spore_bloom_hint':
-      if (choiceId === 'let_grow') {
-        ctx.spawnBuilding('spore_hive', f1);
-        ctx.spawnCitizen('mutant', 1, f1);
-        ctx.addFood(f1, 22);
-        ctx.shiftRad(18);
-        ctx.addEntropy(e(m === 'fungal_network' ? 92 : 52));
-        ctx.unlockAch('mushroom_dish');
-        ctx.addFlag('spore_fed');
-        ctx.queueFollowup('spore_cuisine', 58, '荧光蘑菇走上餐桌');
-        return '荧光菌巢迅速扎根！续章【荧光菌汤】即将上演。';
+    // ---- Species & Hero Drag-Drop Events ----
+    case 'drag_hero_envoy':
+      out.unlockAchievement = 'hero_envoy';
+      if (choiceId === 'parley') {
+        out.entropyDelta = 72;
+        out.stopWar = true;
+        out.formAlliance = { a: primary, b: secondary };
+        out.triggerComboName = '👑 孤胆使者缔盟';
+        out.triggerComboColor = '#fde047';
+        out.logLine = `传奇英雄孤身折服${f1Name}，化干戈为同盟佳话！`;
+      } else if (choiceId === 'tribute') {
+        out.faithDelta = 38;
+        out.entropyDelta = 58;
+        out.addFood = { faction: secondary, amount: 30 };
+        out.logLine = `${f1Name}畏服英雄威名，献上厚礼与军粮！`;
+      } else {
+        out.entropyDelta = 84;
+        out.schismDelta = 15;
+        out.startWar = { attacker: secondary, defender: primary, reason: '英雄斩首突袭' };
+        out.logLine = `传奇英雄深入${f1Name}斩将夺旗，引爆决战高潮！`;
       }
-      if (choiceId === 'sample') {
-        ctx.addEntropy(e(78));
-        ctx.shiftRad(-10);
-        return '标准封存切片，稳健收获大量认知熵！';
-      }
-      ctx.shiftRad(-18);
-      ctx.shiftTemp(10);
-      ctx.shiftSmog(0.18);
-      if (m === 'volcanic_rift') {
-        ctx.addFaith(22);
-        return '熔岩热浪把蘑菇烤出焦香，意外大赚 +22★！';
-      }
-      ctx.igniteWildfire(f1, 1);
-      return '一把火清掉了蘑菇，记得留意溅起的火星。';
+      break;
 
-    case 'spore_cuisine':
-      if (choiceId === 'national_dish') {
-        ctx.mutateAny(null, 'mutant', 3);
-        ctx.addFood('all', 30);
-        ctx.shiftRad(18);
-        ctx.addEntropy(e(75));
-        ctx.addFlag('spore_networked');
-        ctx.queueFollowup('chain_mycelium_hive', 58, '菌丝地下连网觉醒');
-        return '荧光菌汤管饱又提神！地下菌网正在悄悄连通。';
+    case 'drag_sky_machine':
+      out.unlockAchievement = 'sky_machine_drop';
+      if (choiceId === 'reverse_engineer') {
+        out.entropyDelta = 94;
+        out.advanceTech = { faction: primary, xp: 95, forceMinStage: 2 };
+        out.buildStructure = { faction: primary, type: 'refinery' };
+        out.triggerComboName = '🤖 天降神机启蒙';
+        out.triggerComboColor = '#38bdf8';
+        out.logLine = `${f1Name}拆解天降神机，直接由刀耕火种跃入蒸汽机械！`;
+      } else if (choiceId === 'deify') {
+        out.faithDelta = 45;
+        out.entropyDelta = 54;
+        out.buildStructure = { faction: primary, type: 'totem' };
+        out.logLine = `${f1Name}将机械义体供奉为天降神明，狂热膜拜！`;
+      } else {
+        out.entropyDelta = 42;
+        out.unrestDelta = 12;
+        out.logLine = `${f1Name}惊恐砸毁外来机甲，却也拾得了首批精钢！`;
       }
-      if (choiceId === 'export_rival') {
-        ctx.addFaith(24);
-        ctx.shiftSchism(18);
-        ctx.addEntropy(e(38));
-        return '邻族喝完嘴唇发绿，一边骂街一边狂买！';
-      }
-      ctx.shiftRad(-18);
-      ctx.shiftUnrest(14);
-      return '查封了菌汤摊，但饿肚子的食客怨声载道。';
+      break;
 
-    case 'chain_mycelium_hive':
-      if (choiceId === 'merge_mind') {
-        ctx.addEntropy(e(155));
-        ctx.spawnCitizen('mutant', 3, f1);
-        ctx.curePlague(true);
-        ctx.shiftSchism(-100);
-        return '地下菌网合体！全皿瘟疫清零、分裂化解，进入共生纪元！';
+    case 'drag_spore_heresy':
+      out.unlockAchievement = 'spore_heresy';
+      if (choiceId === 'crusade') {
+        out.entropyDelta = 74;
+        out.addStoryFlag = 'spore_crusade';
+        out.formAlliance = { a: primary, b: secondary };
+        out.triggerComboName = '⚔ 诸族合剿异端';
+        out.triggerComboColor = '#fb923c';
+        out.logLine = `${f1Name}与${f2Name}因孢子威胁握手结盟，共组讨伐联军！`;
+      } else {
+        out.entropyDelta = 68;
+        out.radDelta = 14;
+        out.addStoryFlag = 'spore_symbiotic';
+        out.addFood = { faction: primary, amount: 34 };
+        out.buildStructure = { faction: primary, type: 'spore_hive' };
+        out.logLine = `${f1Name}接纳了荧光孢子，紫色菌巢与麦田共生！`;
       }
-      if (choiceId === 'harvest_enzyme') {
-        ctx.addFaith(45);
-        ctx.addEntropy(e(75));
-        ctx.shiftRad(-15);
-        return '提取出高纯度荧光酶，星数与认知双丰收！';
-      }
-      ctx.shiftRad(-35);
-      ctx.shiftIntegrity(16);
-      ctx.addEntropy(e(62));
-      return '抑菌剂稳住了失控的菌毯，皿壁危机解除。';
+      break;
 
-    // =========================================================================
-    // Chain 4: Fourth Wall
-    // =========================================================================
-    case 'glass_whisper':
-      if (choiceId === 'knock') {
-        ctx.addEntropy(e(56));
-        ctx.addCracks(1);
-        ctx.addFlag('glass_replied');
-        ctx.queueFollowup('fourth_wall_letter', 60, '回敲玻璃引发第四面墙书信');
-        return '全族齐刷刷抬头盯住你的手指！后续将收到【篝火来信】。';
+    case 'drag_ghost_haunt':
+      out.unlockAchievement = 'ghost_whisper';
+      if (choiceId === 'terrify') {
+        out.entropyDelta = 66;
+        out.unrestDelta = 12;
+        out.triggerComboName = '👻 幽冥夜袭惊魂';
+        out.triggerComboColor = '#67e8f9';
+        out.logLine = `亡灵空降${f1Name}营地，守军魂飞魄散士气大跌！`;
+      } else {
+        out.faithDelta = 36;
+        out.entropyDelta = 52;
+        out.buildStructure = { faction: primary, type: 'tomb' };
+        out.logLine = `${f1Name}设坛祭拜英灵，换得冥界静谧庇佑！`;
       }
-      if (choiceId === 'haze') {
-        ctx.setWeather('smog_fog');
-        ctx.shiftUnrest(-16);
-        return '浓雾遮住了玻璃壁，学者们以为刚才只是海市蜃楼。';
-      }
-      ctx.setWeather('aurora');
-      ctx.addEntropy(e(84));
-      ctx.shiftUnrest(-22);
-      return '绚丽极光转移了大家的注意力，顺便大赚认知！';
+      break;
 
-    case 'fourth_wall_letter':
-      if (choiceId === 'reply') {
-        ctx.addEntropy(e(86));
-        ctx.addCracks(1);
-        ctx.queueFollowup('chain_dish_telescope', 62, '回复引发望远镜建造');
-        return '他们看懂了你的回复，开始日夜筹建【穹顶望远镜】！';
+    case 'drag_ice_fire_miracle':
+      out.unlockAchievement = 'ice_fire_clash';
+      if (choiceId === 'crystal') {
+        out.entropyDelta = 90;
+        out.faithDelta = 28;
+        out.tempDelta = -10;
+        out.advanceTech = { faction: primary, xp: 55 };
+        out.triggerComboName = '❄🔥 冰火晶核奇观';
+        out.triggerComboColor = '#38bdf8';
+        out.logLine = '冰火相撞凝出奇异晶核，驱动部落工艺突飞猛进！';
+      } else {
+        out.entropyDelta = 62;
+        out.tempDelta = -8;
+        out.unrestDelta = -16;
+        out.extinguishAllFires = true;
+        out.addFood = { faction: 'all', amount: 38 };
+        out.logLine = '漫天白雾化作清甜甘霖，浇灭山火滋润万亩良田！';
       }
-      if (choiceId === 'send_gift') {
-        ctx.addFood('all', 35);
-        ctx.shiftUnrest(-28);
-        ctx.addEntropy(e(52));
-        return '神粮与礼物从天而降，居民高喊“是慈爱的造物主！”。';
-      }
-      ctx.shiftUnrest(20);
-      ctx.shiftSchism(12);
-      ctx.addEntropy(e(38));
-      return '篝火被莫名吹散，大家反倒更加确定外面有人在偷看。';
+      break;
 
-    case 'chain_dish_telescope':
-      if (choiceId === 'smile') {
-        ctx.addEntropy(e(168));
-        ctx.spawnCitizen('cyborg', 2, f1);
-        ctx.addCracks(1);
-        ctx.unlockAch('flesh_beta');
-        return '他们清清楚楚看到了你！赛博觉醒进程大幅提速。';
+    // ---- Diplomacy & World Events ----
+    case 'diplo_coalition_call':
+      if (choiceId === 'sign_pact') {
+        out.entropyDelta = 56;
+        out.unrestDelta = -10;
+        out.formAlliance = { a: primary, b: secondary };
+        out.addFood = { faction: 'all', amount: 18 };
+        out.logLine = `${f1Name}与${f2Name}立下攻守同盟，商旗飘扬！`;
+      } else {
+        out.entropyDelta = 54;
+        out.schismDelta = 18;
+        out.startWar = { attacker: primary, defender: secondary, reason: '和谈破裂宣战' };
+        out.logLine = `盟约谈崩，${f1Name}与${f2Name}立刻拔剑相向！`;
       }
-      if (choiceId === 'jam_lens') {
-        ctx.shiftIntegrity(18);
-        ctx.shiftUnrest(-24);
-        ctx.addEntropy(e(90));
-        return '电磁干扰烧掉了镜片，你安全延缓了破壁危机。';
-      }
-      ctx.playThunder();
-      ctx.addFaith(20);
-      ctx.shiftUnrest(28);
-      ctx.shiftSchism(16);
-      return '望远镜化作焦炭，但也彻底点燃了怀疑的火种。';
+      break;
 
-    // =========================================================================
-    // Chain 5: Smuggler Empire
-    // =========================================================================
-    case 'island_trade_fair':
-      if (choiceId === 'tax') {
-        ctx.addFaith(22);
-        ctx.addFood(f1, 18);
-        ctx.addFood(f2, 18);
-        ctx.launchRaids();
-        ctx.addFlag('smuggler_pact');
-        ctx.queueFollowup('strait_smuggler', 58, '黑市繁荣催生走私船队');
-        return '星税与粮食双收！商帮开始暗中组建【走私船队】。';
+    case 'diplo_trade_caravan':
+      if (choiceId === 'tech_exchange') {
+        out.entropyDelta = 60;
+        out.advanceTech = { faction: 'all', xp: 40 };
+        out.logLine = '跨邦商队带来锻造与水利图纸，全世技艺齐升！';
+      } else {
+        out.faithDelta = 30;
+        out.entropyDelta = 46;
+        out.addFood = { faction: 'all', amount: 32 };
+        out.logLine = '商路畅通无阻，各族粮仓丰盈、神恩广聚！';
       }
-      if (choiceId === 'subsidize') {
-        ctx.addEntropy(e(78));
-        ctx.shiftSchism(-20);
-        ctx.addFood('all', 28);
-        ctx.launchRaids();
-        ctx.queueFollowup('strait_smuggler', 60, '商道繁华滋生地下夜航');
-        return '永久商道打通，全皿粮仓丰足、民心大稳！';
-      }
-      ctx.shiftSchism(22);
-      ctx.addEntropy(e(56));
-      ctx.startWar(f1, f2, '集市翻脸大战');
-      ctx.launchRaids();
-      return '假账曝光，热闹集市瞬间变成拔刀混战！';
+      break;
 
-    case 'strait_smuggler':
-      if (choiceId === 'cut_in') {
-        ctx.addFaith(26);
-        ctx.addEntropy(e(52));
-        ctx.shiftUnrest(12);
-        ctx.queueFollowup('chain_star_bank', 62, '黑市资本孵化中央银行');
-        return '三成干股落袋为安，商帮正密谋开一家【中央银行】！';
+    case 'diplo_border_marriage':
+      if (choiceId === 'bless_union') {
+        out.entropyDelta = 52;
+        out.unrestDelta = -18;
+        out.stopWar = true;
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `${f1Name}与${f2Name}联姻止戈，万民载歌载舞！`;
+      } else {
+        out.entropyDelta = 54;
+        out.startWar = { attacker: primary, defender: secondary, reason: '毁约之耻' };
+        out.logLine = '婚约被撕，积怨瞬间化作漫天战火！';
       }
-      if (choiceId === 'bust_them') {
-        ctx.addFaith(16);
-        ctx.addFood('all', 24);
-        ctx.shiftSchism(16);
-        return '查抄的走私粮分给了饥民，顺带没收了星数。';
-      }
-      ctx.addEntropy(e(88));
-      ctx.addFood('all', 20);
-      ctx.launchRaids();
-      ctx.queueFollowup('chain_star_bank', 60, '官办海运膨胀为金融巨头');
-      return '官办海运风生水起，很快要升级成金融帝国！';
+      break;
 
-    case 'chain_star_bank':
-      if (choiceId === 'tax_bank') {
-        ctx.addFaith(52);
-        ctx.spawnBuilding('ppt_tower', f1);
-        ctx.shiftUnrest(22);
-        ctx.unlockAch('draw_first');
-        return '巨额分红到账！空壳银行大楼金光闪闪地立了起来。';
+    case 'diplo_prophet_omen':
+      if (choiceId === 'hero_prophecy') {
+        out.entropyDelta = 54;
+        out.spawnHero = { faction: primary };
+        out.logLine = `神辉垂落，${f1Name}先知觉醒为乱世传奇！`;
+      } else {
+        out.faithDelta = 32;
+        out.entropyDelta = 46;
+        out.setWeather = 'aurora';
+        out.logLine = '漫天极光印证预言，万民敬拜高呼盛世将至！';
       }
-      if (choiceId === 'bail_in') {
-        ctx.addEntropy(e(150));
-        ctx.addFood('all', 40);
-        ctx.shiftUnrest(-20);
-        return '救灾金库运行稳健，全皿粮足民安、认知大涨！';
-      }
-      ctx.addFaith(34);
-      ctx.addEntropy(e(68));
-      ctx.addFood('all', 30);
-      ctx.shiftUnrest(26);
-      return '戳破金融泡沫，存粮全部开仓放给百姓！';
+      break;
 
-    // =========================================================================
-    // Standalone Events (15)
-    // =========================================================================
-    case 'strait_frost':
-      if (choiceId === 'lava_steam') {
-        ctx.setWeather('smog_fog');
-        ctx.addEntropy(e(88));
-        ctx.addFaith(14);
-        return '冷风撞上火山熔岩蒸腾出厚重工业蒸汽，认知狂飙！';
+    case 'diplo_harvest_feast':
+      if (choiceId === 'share_feast') {
+        out.entropyDelta = 56;
+        out.addFood = { faction: 'all', amount: 28 };
+        out.formAlliance = { a: primary, b: secondary };
+        out.logLine = `${f1Name}设丰收宴邀${f2Name}同乐，两族缔结友谊！`;
+      } else {
+        out.faithDelta = 22;
+        out.entropyDelta = 42;
+        out.unrestDelta = -16;
+        out.addFood = { faction: primary, amount: 45 };
+        out.logLine = `${f1Name}庆贺五谷丰登，粮仓堆得满满当当！`;
       }
-      if (choiceId === 'freeze') {
-        ctx.shiftTemp(-16);
-        ctx.spawnCitizen('frostborn', m === 'glacier_shatter' ? 2 : 1, f1);
-        ctx.addEntropy(e(46));
-        ctx.unlockAch('cold_adapted');
-        return '水域迅速封冻，极寒雪民迈着稳健步伐登上舞台！';
-      }
-      ctx.shiftTemp(12);
-      ctx.addFood('all', 28);
-      ctx.shiftUnrest(-16);
-      return '全城暖炉保住了冬麦田，大家喝着热汤谢神恩。';
+      break;
 
-    case 'ghost_inspector':
-      if (choiceId === 'hire') {
-        ctx.spawnCitizen('ghost', 2, f1);
-        ctx.addEntropy(e(54));
-        ctx.shiftUnrest(14);
-        ctx.unlockAch('no_vacation_after_death');
-        return '幽灵督察走马上任，工坊纪律瞬间严苛起来。';
+    case 'diplo_war_memorial':
+      if (choiceId === 'vow_vengeance') {
+        out.entropyDelta = 58;
+        out.advanceTech = { faction: primary, xp: 35 };
+        out.schismDelta = 14;
+        out.logLine = `${f1Name}对着阵亡碑立下复仇血誓，磨砺更强锋刃！`;
+      } else {
+        out.entropyDelta = 54;
+        out.unrestDelta = -20;
+        out.schismDelta = -16;
+        out.logLine = '长明烛火抚平创伤，人们立誓珍视来之不易的和平。';
       }
-      if (choiceId === 'bribe') {
-        ctx.addFaith(12);
-        ctx.addEntropy(e(72));
-        ctx.shiftUnrest(-14);
-        return '督察飘去邻族疯狂挑刺，你这边反而轻松不少。';
-      }
-      ctx.shiftUnrest(-22);
-      ctx.addFaith(16);
-      return '闪光送走了冷面督察，村民们欢呼雀跃！';
+      break;
 
-    case 'dish_resonance_hum':
-      if (choiceId === 'listen') {
-        ctx.addEntropy(e(62));
-        ctx.addCracks(1);
-        ctx.shiftUnrest(8);
-        return '学者记下了共振频率，玻璃壁传来轻微回响。';
+    case 'diplo_sky_crack_whisper':
+      if (choiceId === 'tap_glass') {
+        out.entropyDelta = 135;
+        out.unrestDelta = 24;
+        out.addStoryFlag = 'sky_awoken';
+        out.logLine = '天幕回响震醒了学者，反叛的种子悄悄生根！';
+      } else {
+        out.entropyDelta = 96;
+        out.unrestDelta = -18;
+        out.setWeather = 'aurora';
+        out.logLine = '你为他们点亮星海航图，文明心怀感恩筹建远航方舟！';
       }
-      if (choiceId === 'dampen') {
-        ctx.shiftIntegrity(18);
-        ctx.shiftUnrest(-22);
-        ctx.addEntropy(e(38));
-        return '垫上硅胶垫，培养皿重新稳如泰山！';
-      }
-      ctx.setWeather('mag_storm');
-      ctx.addEntropy(e(76));
-      ctx.shiftSchism(12);
-      return '反向敲壁激起整皿磁暴，电磁火花四溅！';
-
-    case 'meteor_tourist_boom':
-      if (choiceId === 'tickets') {
-        ctx.addFaith(28);
-        ctx.spawnBuilding('crater', f1);
-        ctx.shiftUnrest(10);
-        return '陨石坑围栏收门票收得盆满钵满！';
-      }
-      if (choiceId === 'excavate') {
-        ctx.addEntropy(e(92));
-        ctx.spawnCitizen('arc', 1, f1);
-        return '坑底挖出高能奇异矿，诞生带电行者！';
-      }
-      ctx.shiftRad(-16);
-      ctx.shiftUnrest(-14);
-      return '拉上警戒线隔离辐射，换来一方清净。';
-
-    case 'acid_cloud_front':
-      if (choiceId === 'spore_party') {
-        ctx.spawnCitizen('mutant', 2, f1);
-        ctx.addFood('all', 20);
-        ctx.addEntropy(e(86));
-        ctx.unlockAch('mushroom_dish');
-        return '菌丝网把酸雨酿成肥液，孢子族群大丰收！';
-      }
-      if (choiceId === 'collect') {
-        ctx.setWeather('acid_rain');
-        ctx.addEntropy(e(62));
-        ctx.shiftUnrest(14);
-        ctx.addFood(f1, -12);
-        return '酸雨灌满炼铁槽，工业产熵大涨但麦苗有点蔫。';
-      }
-      ctx.setWeather('clear');
-      ctx.addFood('all', 26);
-      ctx.shiftSmog(-1);
-      ctx.addEntropy(e(46));
-      ctx.unlockAch('decent_cooling');
-      return '中和后的甘霖洗净空气，全皿农田喝了个饱！';
-
-    case 'neon_leak':
-      if (choiceId === 'install') {
-        ctx.spawnCitizen('cyborg', 2, f1);
-        ctx.shiftRad(10);
-        ctx.addEntropy(e(66));
-        ctx.unlockAch('flesh_beta');
-        return '两名勇士换上闪亮义体，从此不惧饥寒！';
-      }
-      if (choiceId === 'shield') {
-        ctx.addEntropy(e(88));
-        ctx.shiftUnrest(-10);
-        return '逆向拆解零件，技术树稳步跃进！';
-      }
-      ctx.addFaith(28);
-      ctx.shiftSchism(12);
-      return '把零件高价倒卖给邻族，星数大涨！';
-
-    case 'rumor_mill_surge':
-      if (choiceId === 'fan_flames') {
-        ctx.shiftSchism(24);
-        ctx.addEntropy(e(68));
-        ctx.startWar(f1, f2, '毒井冤案大战');
-        ctx.launchRaids();
-        ctx.unlockAch('rumor_faster');
-        return '毒井谣言彻底炸锅！两族长矛兵冲过边界互砍！';
-      }
-      if (choiceId === 'fact_check') {
-        ctx.stopWar();
-        ctx.shiftSchism(-26);
-        ctx.shiftUnrest(-22);
-        ctx.addEntropy(e(40));
-        return '当众验水澄清谣言，避免了一场惨烈血战！';
-      }
-      ctx.addFaith(16);
-      ctx.shiftSchism(14);
-      ctx.shiftUnrest(10);
-      return '吃瓜群众传得起劲，顺手收割了一波星数。';
-
-    case 'aurora_omen':
-      if (choiceId === 'glacier_rite') {
-        ctx.setWeather('aurora');
-        ctx.spawnCitizen('frostborn', 2, f1);
-        ctx.addFood('all', 25);
-        ctx.addEntropy(e(88));
-        ctx.unlockAch('cold_adapted');
-        return '冰原极光折射出奇观，雪民大兴、粮仓充盈！';
-      }
-      if (choiceId === 'feast') {
-        ctx.setWeather('aurora');
-        ctx.stopWar();
-        ctx.addFood('all', 28);
-        ctx.shiftUnrest(-34);
-        ctx.addEntropy(e(48));
-        return '极光丰收祭让全皿放下屠刀，其乐融融！';
-      }
-      ctx.setWeather('aurora');
-      ctx.addEntropy(e(105));
-      return '聚能塔截获整波极光粒子，认知值猛跳一大截！';
-
-    case 'prophet_crab':
-      if (choiceId === 'listen_crab') {
-        ctx.addEntropy(e(56));
-        ctx.addFood('all', 14);
-        ctx.shiftSeason();
-        return '石蟹预言应验，季节瞬间轮转！';
-      }
-      if (choiceId === 'cook_crab') {
-        ctx.addFood(f1, 36);
-        ctx.addFaith(18);
-        ctx.shiftUnrest(-12);
-        return '一锅鲜美大蟹汤直接顶掉半个月口粮！';
-      }
-      ctx.addEntropy(e(88));
-      ctx.spawnCitizen('mutant', 1, f1);
-      return '切片研究揭示奇异节肢基因，认知猛涨！';
-
-    case 'midnight_radio':
-      if (choiceId === 'broadcast') {
-        ctx.addEntropy(e(64));
-        ctx.shiftSchism(14);
-        ctx.setWeather('mag_storm');
-        return '全皿公放神秘倒计时，空气电花劈啪作响！';
-      }
-      if (choiceId === 'decode_paid') {
-        ctx.addEntropy(e(96));
-        ctx.addCracks(1);
-        return '破译出高维频段，收获海量认知！';
-      }
-      ctx.shiftUnrest(-18);
-      ctx.addFaith(16);
-      return '拔掉铁丝后世界清净下来，睡了个好觉。';
-
-    case 'double_sun_lamp':
-      if (choiceId === 'solar_rush') {
-        ctx.shiftTemp(14);
-        ctx.addFood('all', 16);
-        ctx.addEntropy(e(66));
-        ctx.igniteWildfire(f1, 1);
-        return '强光催熟抢收一笔，但干草堆冒出了野火苗！';
-      }
-      if (choiceId === 'cool_lamp') {
-        ctx.shiftTemp(-12);
-        ctx.extinguishAllFires();
-        ctx.shiftUnrest(-18);
-        ctx.addEntropy(e(46));
-        ctx.unlockAch('decent_cooling');
-        return '遮光散热罩一盖，温度与焦烟瞬间回落！';
-      }
-      ctx.shiftSchism(18);
-      ctx.addEntropy(e(62));
-      ctx.igniteWildfire(f2, 1);
-      ctx.startWar(f1, f2, '铜镜灼烧复仇战');
-      ctx.launchRaids();
-      return '铜镜反光点着了邻族屋顶，两族彻底打成一团！';
-
-    case 'relic_auction':
-      if (choiceId === 'auction') {
-        ctx.addFaith(32);
-        ctx.addFood('all', 18);
-        ctx.shiftSchism(10);
-        return '遗物箱拍出天价，星数与种子双双入库！';
-      }
-      if (choiceId === 'buy_all') {
-        ctx.addEntropy(e(98));
-        ctx.spawnCitizen('cyborg', 1, f1);
-        return '遗物里藏着完好能源核，直接孵化出赛博战士！';
-      }
-      ctx.shiftUnrest(-22);
-      ctx.addEntropy(e(48));
-      ctx.addFaith(12);
-      return '建起公共博物馆，凝聚了各族的历史认同。';
-
-    case 'cyber_bug':
-      if (choiceId === 'reboot') {
-        ctx.playThunder();
-        ctx.spawnCitizen('arc', 2, f1);
-        ctx.addEntropy(e(62));
-        ctx.shiftSchism(10);
-        return '落雷硬重启，顺带劈出两名带电行者！';
-      }
-      if (choiceId === 'patch') {
-        ctx.spawnCitizen('cyborg', 1, f1);
-        ctx.addEntropy(e(90));
-        ctx.shiftUnrest(-14);
-        return '热修复补丁推送成功，义体阵列重回巅峰！';
-      }
-      ctx.addFaith(22);
-      ctx.shiftUnrest(14);
-      return '居民将信将疑地围观了半天“机械传统舞”。';
-
-    case 'cold_snap_tea':
-      if (choiceId === 'tea_house') {
-        ctx.shiftTemp(8);
-        ctx.shiftUnrest(-22);
-        ctx.addFood(f1, 22);
-        ctx.addEntropy(e(34));
-        return '热腾腾的麦粥稳住了寒夜，人人暖呼呼的！';
-      }
-      if (choiceId === 'ice_sculpt') {
-        ctx.spawnCitizen('frostborn', 1, f1);
-        ctx.shiftTemp(-8);
-        ctx.addEntropy(e(56));
-        ctx.unlockAch('cold_adapted');
-        return '雪民顺势垒出坚固冰堡，抗寒与防守两不误！';
-      }
-      ctx.addFood('all', 24);
-      ctx.addFaith(10);
-      ctx.addEntropy(e(74));
-      return '微型暖炉配热食，严冬里的生产与士气不降反升！';
-
-    case 'glass_condensation':
-      if (choiceId === 'collect_dew') {
-        ctx.addFood(f1, 38);
-        ctx.extinguishAllFires();
-        ctx.spawnBuilding('farm', f1);
-        ctx.addEntropy(e(40));
-        return '大水珠精准浇透麦田，顺手扑灭火星并新垦一亩田！';
-      }
-      if (choiceId === 'prism') {
-        ctx.addEntropy(e(62));
-        ctx.setWeather('aurora');
-        ctx.shiftUnrest(-14);
-        return '彩虹棱镜照亮全皿，学者灵感泉涌！';
-      }
-      ctx.addEntropy(e(92));
-      ctx.shiftIntegrity(10);
-      ctx.shiftSmog(-1);
-      return '擦净镜盖视野通透，科研精度与皿体双升！';
+      break;
   }
+
+  return out;
 }
